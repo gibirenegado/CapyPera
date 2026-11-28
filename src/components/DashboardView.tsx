@@ -257,7 +257,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Top KPI Grid: Dominant Net Liquid Cash + Secondary Metrics */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-5 rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 flex flex-col justify-between gap-4">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
             <div>
               <p className="text-xs font-medium text-[var(--capy-text-muted)]">Net Liquid Cash</p>
               <p className="mt-1 text-3xl sm:text-4xl font-bold tracking-tight font-mono-num">
@@ -267,11 +267,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Cash on hand · E-Wallets · Bank savings ({accounts.length} accounts)
               </p>
             </div>
-            <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0 pt-1 sm:pt-0">
               <button
                 type="button"
                 onClick={() => onOpenDeposit()}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
+                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
               >
                 <ArrowUpRight className="w-3.5 h-3.5" />
                 <span>Deposit</span>
@@ -279,7 +279,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowWithdrawModal(true)}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] text-xs font-semibold text-[var(--capy-accent)] hover:bg-[var(--capy-surface-muted)] whitespace-nowrap"
+                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] text-xs font-semibold text-[var(--capy-accent)] hover:bg-[var(--capy-surface-muted)] whitespace-nowrap"
               >
                 <ArrowDownToLine className="w-3.5 h-3.5" />
                 <span>Withdraw</span>
@@ -288,7 +288,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 type="button"
                 onClick={() => onNavigate('wallets')}
                 aria-label="Manage wallets and cards"
-                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] hover:opacity-85"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] hover:opacity-85"
               >
                 <Wallet className="w-4 h-4" />
               </button>
