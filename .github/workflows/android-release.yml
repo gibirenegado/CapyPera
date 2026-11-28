@@ -33,7 +33,7 @@ jobs:
 
       - name: Install dependencies & sync Capacitor Android assets
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npm run android:sync
 
       - name: Build Android APK
