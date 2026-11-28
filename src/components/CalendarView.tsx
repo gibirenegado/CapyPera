@@ -1,7 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, CreditCard, HandCoins, Receipt, ShoppingBag, Wallet } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight, ChevronLeft, ChevronRight, CreditCard, HandCoins, Receipt, ShoppingBag, Wallet } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
-import { formatPHP, getTodayISO } from '../lib/financeMath';
+import {
+  formatMonthLabel,
+  formatPHP,
+  formatShortDate,
+  getCardBillingCycleForSoaMonth,
+  getSoaMonthForCutoffPayday,
+  getTodayISO,
+  shiftMonthKey as shiftMonthStr,
+} from '../lib/financeMath';
 
 interface CalendarEventItem {
   id: string;
@@ -65,36 +73,82 @@ export const CalendarView: React.FC = () => {
       });
     }
 
-    // Credit Card SOA & Due Dates
+    // Credit Card SOA, Cross-Month Due Dates & Planned Cutoff Paydays
     for (const card of creditCards) {
-      const sDay = Math.min(card.soaDay, daysInMonth);
-      const dDay = Math.min(card.dueDay, daysInMonth);
-      ensureDay(`${monthPrefix}-${String(sDay).padStart(2, '0')}`).events.push({
+      const curCycle = getCardBillingCycleForSoaMonth(card, monthPrefix);
+      ensureDay(curCycle.soaDateISO).events.push({
         id: `soa-${card.id}`,
         kind: 'soa',
         title: `${card.bankName} ${card.cardName} SOA`,
-        subtitle: `Statement generation date (${card.cutoffAssignment} cutoff)`,
+        subtitle: `Statement out · Due ${formatShortDate(curCycle.dueDateISO)}${
+          curCycle.dueIsNextMonth ? ' (next mo)' : ''
+        } · Plan pay ${formatShortDate(curCycle.plannedPayDateISO)}`,
       });
-      ensureDay(`${monthPrefix}-${String(dDay).padStart(2, '0')}`).events.push({
+
+      const dueOwnerSoaMonth =
+        card.dueDay < card.soaDay ? shiftMonthStr(monthPrefix, -1) : monthPrefix;
+      const dueCycle = getCardBillingCycleForSoaMonth(card, dueOwnerSoaMonth);
+      const isDuePaid = card.lastStatementPaidMonth === dueOwnerSoaMonth && card.statementPaidAmount > 0;
+      ensureDay(dueCycle.dueDateISO).events.push({
         id: `due-${card.id}`,
         kind: 'due',
-        title: `${card.bankName} ${card.cardName} Due Date`,
-        subtitle: `Assigned to ${card.cutoffAssignment} cutoff`,
+        title: `${card.bankName} ${card.cardName} Due Date${isDuePaid ? ' (Paid)' : ''}`,
+        subtitle: `For ${formatShortDate(dueCycle.soaDateISO)} SOA · ${
+          isDuePaid
+            ? `Paid ${formatPHP(card.statementPaidAmount)}`
+            : `Plan pay ${formatShortDate(dueCycle.plannedPayDateISO)} (${card.cutoffAssignment} cutoff)`
+        }`,
+      });
+
+      const cutoffSoaMonth = getSoaMonthForCutoffPayday(
+        monthPrefix,
+        card.cutoffAssignment,
+        card.soaDay
+      );
+      const payCycle = getCardBillingCycleForSoaMonth(card, cutoffSoaMonth, card.cutoffAssignment);
+      const isCutoffPaid = card.lastStatementPaidMonth === cutoffSoaMonth && card.statementPaidAmount > 0;
+      ensureDay(payCycle.plannedPayDateISO).events.push({
+        id: `cc-pay-${card.id}`,
+        kind: 'due',
+        title: `Plan Pay: ${card.bankName} ${card.cardName}${isCutoffPaid ? ' (Paid)' : ''}`,
+        subtitle: `${card.cutoffAssignment} cutoff for ${formatShortDate(payCycle.soaDateISO)} SOA · Due ${formatShortDate(payCycle.dueDateISO)}`,
       });
     }
 
-    // Recurring Bills
+    // Recurring Bills (reflecting advance payment dates & credit-card method)
     for (const bill of recurringBills) {
       if (!bill.isActive) continue;
       const bDay = Math.min(bill.dueDay, daysInMonth);
-      const paid = bill.lastPaidMonth === monthPrefix;
-      ensureDay(`${monthPrefix}-${String(bDay).padStart(2, '0')}`).events.push({
-        id: `bill-${bill.id}`,
-        kind: 'bill',
-        title: bill.name,
-        subtitle: `${bill.cutoffCycle} cutoff · ${paid ? 'Paid' : 'Unpaid'}`,
-        amount: bill.amount,
-      });
+      const dueDateISO = `${monthPrefix}-${String(bDay).padStart(2, '0')}`;
+      const paidForThisMonth = bill.lastPaidMonth === monthPrefix;
+      const viaCard = bill.paymentMethodType === 'credit_card';
+      const paidDateInMonth = Boolean(bill.lastPaidDate && bill.lastPaidDate.startsWith(monthPrefix));
+
+      if (paidDateInMonth && bill.lastPaidDate) {
+        const paidDayNum = Number(bill.lastPaidDate.slice(8, 10));
+        const isAdvance = paidForThisMonth && paidDayNum < bill.dueDay;
+        ensureDay(bill.lastPaidDate).events.push({
+          id: `bill-paid-${bill.id}`,
+          kind: 'bill',
+          title: `${bill.name} (Paid)`,
+          subtitle: `Paid for ${formatMonthLabel(bill.lastPaidMonth || monthPrefix)}${
+            isAdvance ? ` · Advance (due ${bill.dueDay}th)` : ''
+          }${viaCard ? ' · Via Credit Card' : ''}`,
+          amount: bill.amount,
+        });
+      }
+
+      if (bill.lastPaidDate !== dueDateISO) {
+        ensureDay(dueDateISO).events.push({
+          id: `bill-${bill.id}`,
+          kind: 'bill',
+          title: paidForThisMonth ? `${bill.name} (Already Paid)` : bill.name,
+          subtitle: paidForThisMonth
+            ? `${bill.cutoffCycle} cutoff · Paid${bill.lastPaidDate ? ` on ${bill.lastPaidDate}` : ''}${viaCard ? ' · Via Card' : ''}`
+            : `${bill.cutoffCycle} cutoff · Unpaid${viaCard ? ' · Via Credit Card' : ''}`,
+          amount: paidForThisMonth ? undefined : bill.amount,
+        });
+      }
     }
 
     // Pautang Expected Return Dates
@@ -324,12 +378,26 @@ export const CalendarView: React.FC = () => {
             <div className="divide-y divide-[var(--capy-border)] border border-[var(--capy-border)] rounded-2xl px-4 bg-[var(--capy-bg)]">
               {selectedData.purchases.map((tx) => {
                 const timePart = tx.dateISO.includes('T') ? tx.dateISO.split('T')[1] : '';
+                const isDeposit = tx.type === 'income';
+                const isWithdrawal = tx.category === 'Cash Withdrawal';
                 return (
                   <div key={tx.id} className="py-3 flex items-start justify-between gap-3">
                     <div className="flex items-start gap-2.5 min-w-0">
-                      <ShoppingBag className="w-4 h-4 text-[var(--capy-accent)] mt-0.5 shrink-0" />
+                      {isDeposit ? (
+                        <ArrowUpRight className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+                      ) : isWithdrawal ? (
+                        <ArrowDownToLine className="w-4 h-4 text-[var(--capy-accent)] mt-0.5 shrink-0" />
+                      ) : (
+                        <ShoppingBag className="w-4 h-4 text-[var(--capy-accent)] mt-0.5 shrink-0" />
+                      )}
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold truncate">{tx.merchant}</p>
+                        <p className="text-sm font-semibold truncate">
+                          {isDeposit
+                            ? `Deposit · ${tx.merchant}`
+                            : isWithdrawal
+                              ? `Withdraw · ${tx.merchant}`
+                              : tx.merchant}
+                        </p>
                         <p className="text-xs text-[var(--capy-text-muted)] truncate">
                           {timePart ? `${timePart} · ` : ''}
                           {tx.platform} · {tx.category} · {tx.sourceLabel}
@@ -341,10 +409,14 @@ export const CalendarView: React.FC = () => {
                     </div>
                     <span
                       className={`text-sm font-bold font-mono-num shrink-0 ${
-                        tx.type === 'income' ? 'text-emerald-700 dark:text-emerald-400' : ''
+                        isDeposit
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : isWithdrawal
+                            ? 'text-[var(--capy-accent)]'
+                            : ''
                       }`}
                     >
-                      {tx.type === 'income' ? '+' : '-'}
+                      {isDeposit ? '+' : isWithdrawal ? '⇄ ' : '-'}
                       {formatPHP(tx.amount)}
                     </span>
                   </div>

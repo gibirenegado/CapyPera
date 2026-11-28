@@ -1,13 +1,13 @@
 # CapyPera Security Specification
 
 ## 1. Data Invariants
-1. Every document under `/users/{userId}` and its subcollections (`accounts`, `creditCards`, `installments`, `transactions`, `recurringBills`, `pautang`, `borrowedDebts`) belongs strictly to `userId` where `request.auth.uid == userId` and `request.auth.token.email_verified == true`.
+1. Every document under `/users/{userId}` and its subcollections (`accounts`, `creditCards`, `shopAccounts`, `installments`, `transactions`, `recurringBills`, `pautang`, `borrowedDebts`) belongs strictly to `userId` where `request.auth.uid == userId` and `request.auth.token.email_verified == true`.
 2. Every subcollection document requires the parent `/users/{userId}` workspace document to exist before writes or single-document reads succeed.
 3. No `list` query may inspect other users' collections (`resource.data.userId == request.auth.uid` is enforced on all `allow list` rules).
 4. Document IDs are strictly bounded (`1..128` chars matching `^[a-zA-Z0-9_-]+$`) to prevent path/resource poisoning.
 5. `userId` and `createdAt` are immutable after creation; `createdAt` and `updatedAt` must equal `request.time`.
 6. Once a `Pautang` or `BorrowedDebt` record reaches terminal status `'paid'`, further updates are rejected.
-7. `Installment.cardId` must reference an existing card under `/users/{userId}/creditCards/{cardId}`.
+7. `Installment.cardId` must reference an existing card under `/users/{userId}/creditCards/{cardId}` (when `billingSourceType` is `'card'` or omitted) or an existing shop billing profile under `/users/{userId}/shopAccounts/{shopId}` (when `billingSourceType` is `'shop'`).
 
 ## 2. The "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
 1. **Cross-User Read/List**: User B attempts `get` or `list` on `/users/userA/accounts`.

@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowRight, CheckCircle2, Lock, Mail, RefreshCw, UserCheck } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ExternalLink, Github, Lock, Mail, RefreshCw, UserCheck } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import { CapybaraCoinLogo } from './CapybaraCoinLogo';
-import { PWAInstallButton } from './PWAInstallButton';
 
 export const AuthScreen: React.FC = () => {
   const {
@@ -250,9 +249,16 @@ export const AuthScreen: React.FC = () => {
             <UserCheck className="w-4 h-4 text-[var(--capy-accent)]" />
             <span>Try Demo Workspace</span>
           </button>
-          <div className="flex justify-center pt-1">
-            <PWAInstallButton compact />
-          </div>
+          <a
+            href="https://github.com/gibirenegado/CapyPera"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] hover:bg-[var(--capy-surface-muted)] text-xs font-medium text-[var(--capy-text-muted)] hover:text-[var(--capy-text)] transition-colors"
+          >
+            <Github className="w-4 h-4" />
+            <span>GitHub Repository</span>
+            <ExternalLink className="w-3.5 h-3.5 opacity-70" />
+          </a>
         </div>
       </div>
     </div>

@@ -1,8 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowDownToLine,
   ArrowUpRight,
   CalendarClock,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   CreditCard as CardIcon,
   HandCoins,
   History,
@@ -10,8 +14,10 @@ import {
   ShoppingBag,
   Trash2,
   Wallet,
+  X,
 } from 'lucide-react';
 import { TransactionHistoryModal } from './TransactionHistoryModal';
+import { WithdrawToCashModal } from './WithdrawToCashModal';
 import {
   Bar,
   BarChart,
@@ -31,20 +37,29 @@ import {
   computeCutoffBreakdown,
   computeNetLiquidCash,
   computePautangTotals,
+  formatMonthLabel,
+  formatOrdinalDay,
   formatPHP,
+  formatShortDate,
   getCurrentMonthKey,
   inferUpcomingCutoff,
+  shiftMonthKey,
 } from '../lib/financeMath';
 import type { ActiveTab, CutoffCycle } from '../types/finance';
 
 interface DashboardViewProps {
   onNavigate: (tab: ActiveTab) => void;
   onQuickAdd: () => void;
+  onOpenDeposit: (accountId?: string) => void;
 }
 
 const CHART_COLORS = ['#3F624D', '#D97706', '#2563EB', '#8B5CF6', '#DC2626', '#0D9488'];
 
-export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuickAdd }) => {
+export const DashboardView: React.FC<DashboardViewProps> = ({
+  onNavigate,
+  onQuickAdd,
+  onOpenDeposit,
+}) => {
   const {
     workspace,
     accounts,
@@ -55,27 +70,47 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuic
     pautang,
     borrowedDebts,
     clearSampleData,
+    payCreditCardStatement,
   } = useFinance();
 
   const [selectedCutoffTab, setSelectedCutoffTab] = useState<CutoffCycle>(() => inferUpcomingCutoff());
+  const [cutoffMonth, setCutoffMonth] = useState<string>(() => getCurrentMonthKey());
   const [clearingSample, setClearingSample] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+
+  // Cutoff Card Dues Pop-out Window State
+  const [showCutoffDuesModal, setShowCutoffDuesModal] = useState(false);
+  const [quickPayAccountId, setQuickPayAccountId] = useState<string>('');
+  const [customPayCardId, setCustomPayCardId] = useState<string | null>(null);
+  const [customPayAmount, setCustomPayAmount] = useState('');
+  const [customPayAccountId, setCustomPayAccountId] = useState('');
+  const [customPaySoaMonth, setCustomPaySoaMonth] = useState('');
+  const [payingCardBusyId, setPayingCardBusyId] = useState<string | null>(null);
 
   const curMonth = getCurrentMonthKey();
 
   const netLiquidCash = useMemo(() => computeNetLiquidCash(accounts), [accounts]);
   const cardSummaries = useMemo(
-    () => computeCardSummaries(creditCards, installments, transactions, curMonth),
-    [creditCards, installments, transactions, curMonth]
+    () => computeCardSummaries(creditCards, installments, transactions, curMonth, recurringBills),
+    [creditCards, installments, transactions, curMonth, recurringBills]
+  );
+
+  const cutoffCardSummaries = useMemo(
+    () =>
+      cutoffMonth === curMonth
+        ? cardSummaries
+        : computeCardSummaries(creditCards, installments, transactions, cutoffMonth, recurringBills),
+    [cutoffMonth, curMonth, cardSummaries, creditCards, installments, transactions, recurringBills]
   );
 
   const cutoff15 = useMemo(
-    () => computeCutoffBreakdown('15th', workspace, cardSummaries, recurringBills, curMonth),
-    [workspace, cardSummaries, recurringBills, curMonth]
+    () => computeCutoffBreakdown('15th', workspace, cutoffCardSummaries, recurringBills, cutoffMonth),
+    [workspace, cutoffCardSummaries, recurringBills, cutoffMonth]
   );
   const cutoff30 = useMemo(
-    () => computeCutoffBreakdown('30th', workspace, cardSummaries, recurringBills, curMonth),
-    [workspace, cardSummaries, recurringBills, curMonth]
+    () => computeCutoffBreakdown('30th', workspace, cutoffCardSummaries, recurringBills, cutoffMonth),
+    [workspace, cutoffCardSummaries, recurringBills, cutoffMonth]
   );
   const activeCutoff = selectedCutoffTab === '15th' ? cutoff15 : cutoff30;
 
@@ -146,7 +181,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuic
       .slice(-4);
   }, [transactions]);
 
-  const recentTransactions = transactions.slice(0, 6);
+  const recentTransactions = transactions.slice(0, 8);
 
   return (
     <div className="space-y-6">
@@ -232,14 +267,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuic
                 Cash on hand · E-Wallets · Bank savings ({accounts.length} accounts)
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('accounts')}
-              aria-label="Manage accounts"
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] hover:opacity-85"
-            >
-              <Wallet className="w-5 h-5" />
-            </button>
+            <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => onOpenDeposit()}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
+              >
+                <ArrowUpRight className="w-3.5 h-3.5" />
+                <span>Deposit</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowWithdrawModal(true)}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] text-xs font-semibold text-[var(--capy-accent)] hover:bg-[var(--capy-surface-muted)] whitespace-nowrap"
+              >
+                <ArrowDownToLine className="w-3.5 h-3.5" />
+                <span>Withdraw</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('wallets')}
+                aria-label="Manage wallets and cards"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] hover:opacity-85"
+              >
+                <Wallet className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[var(--capy-border)] text-xs">
@@ -276,7 +329,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuic
               </div>
               <button
                 type="button"
-                onClick={() => onNavigate('cards')}
+                onClick={() => onNavigate('wallets')}
                 aria-label="Open credit cards"
                 className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-[var(--capy-surface-muted)] text-[var(--capy-text)]"
               >
@@ -328,28 +381,71 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuic
 
       {/* Upcoming Cutoff Breakdown (15th vs 30th) */}
       <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold tracking-tight">Upcoming Cutoff Breakdown</h2>
             <p className="text-xs text-[var(--capy-text-muted)]">
-              Committed bills per payday cycle · Split between your share and borrower collectibles
+              Committed dues for <strong className="text-[var(--capy-text)]">{formatMonthLabel(cutoffMonth)}</strong> · Plan payday{' '}
+              <strong className="text-[var(--capy-text)]">{formatShortDate(activeCutoff.plannedPayDateISO)}</strong>
             </p>
           </div>
-          <div className="inline-flex p-1 rounded-xl bg-[var(--capy-surface-muted)] self-start">
-            {(['15th', '30th'] as CutoffCycle[]).map((cycle) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--capy-surface-muted)]">
               <button
-                key={cycle}
                 type="button"
-                onClick={() => setSelectedCutoffTab(cycle)}
-                className={`min-h-[38px] px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                  selectedCutoffTab === cycle
-                    ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                    : 'text-[var(--capy-text-muted)] hover:text-[var(--capy-text)]'
-                }`}
+                onClick={() => setCutoffMonth((m) => shiftMonthKey(m, -1))}
+                aria-label="Previous payment month"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-[var(--capy-surface)] text-[var(--capy-text-muted)] hover:text-[var(--capy-text)]"
               >
-                {cycle} Cutoff
+                <ChevronLeft className="w-4 h-4" />
               </button>
-            ))}
+              <input
+                type="month"
+                aria-label="Cutoff payment month"
+                value={cutoffMonth}
+                onChange={(e) => {
+                  if (e.target.value) setCutoffMonth(e.target.value);
+                }}
+                className="min-h-[36px] bg-transparent px-2 text-xs font-semibold font-mono-num text-[var(--capy-text)] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setCutoffMonth((m) => shiftMonthKey(m, 1))}
+                aria-label="Next payment month"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg hover:bg-[var(--capy-surface)] text-[var(--capy-text-muted)] hover:text-[var(--capy-text)]"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="inline-flex p-1 rounded-xl bg-[var(--capy-surface-muted)] self-start">
+              {(['15th', '30th'] as CutoffCycle[]).map((cycle) => (
+                <button
+                  key={cycle}
+                  type="button"
+                  onClick={() => setSelectedCutoffTab(cycle)}
+                  className={`min-h-[36px] px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                    selectedCutoffTab === cycle
+                      ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
+                      : 'text-[var(--capy-text-muted)] hover:text-[var(--capy-text)]'
+                  }`}
+                >
+                  {cycle} Cutoff
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setCustomPayCardId(null);
+                setShowCutoffDuesModal(true);
+              }}
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
+            >
+              <CardIcon className="w-3.5 h-3.5" />
+              <span>
+                Due in {selectedCutoffTab} ({activeCutoff.cutoffCardItems.length})
+              </span>
+            </button>
           </div>
         </div>
 
@@ -357,7 +453,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuic
           <div className="rounded-2xl bg-[var(--capy-bg)] border border-[var(--capy-border)] p-4">
             <span className="text-xs text-[var(--capy-text-muted)]">Payday Budget</span>
             <p className="mt-1 text-xl font-bold font-mono-num">{formatPHP(activeCutoff.budgetAllocation)}</p>
-            <span className="text-[11px] text-[var(--capy-text-muted)]">{selectedCutoffTab} salary allocation</span>
+            <span className="text-[11px] text-[var(--capy-text-muted)]">
+              {selectedCutoffTab} salary · {formatMonthLabel(cutoffMonth)}
+            </span>
           </div>
 
           <div className="rounded-2xl bg-[var(--capy-bg)] border border-[var(--capy-border)] p-4">
@@ -390,6 +488,97 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuic
             <span className="text-[11px] text-[var(--capy-text-muted)]">Free cash after committed dues</span>
           </div>
         </div>
+
+        {(activeCutoff.assignedBills.length > 0 || activeCutoff.cardLinkedBills.length > 0) && (
+          <div className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold">
+                Bills in {activeCutoff.cycle} Cutoff · {formatMonthLabel(cutoffMonth)}
+                {activeCutoff.paidBillsTotal > 0 && (
+                  <span className="ml-2 text-emerald-700 dark:text-emerald-400 font-mono-num">
+                    ({formatPHP(activeCutoff.paidBillsTotal)} already paid)
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate('bills')}
+                className="text-xs font-semibold text-[var(--capy-accent)] hover:underline"
+              >
+                Pay / Manage Bills
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {activeCutoff.assignedBills.map((bill) => {
+                const isPaid = bill.lastPaidMonth === cutoffMonth;
+                const paidEarly =
+                  isPaid &&
+                  bill.lastPaidDate &&
+                  bill.lastPaidDate.startsWith(cutoffMonth) &&
+                  Number(bill.lastPaidDate.slice(8, 10)) < bill.dueDay;
+                return (
+                  <div
+                    key={bill.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold truncate">{bill.name}</p>
+                      <p className="text-[11px] text-[var(--capy-text-muted)] font-mono-num truncate">
+                        Due {bill.dueDay}th ({formatMonthLabel(cutoffMonth)})
+                        {isPaid && bill.lastPaidDate
+                          ? ` · Paid ${bill.lastPaidDate}${paidEarly ? ' (Advance)' : ''}`
+                          : ''}
+                      </p>
+                    </div>
+                    {isPaid ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 font-semibold shrink-0">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Paid
+                      </span>
+                    ) : (
+                      <span className="font-bold font-mono-num shrink-0">{formatPHP(bill.amount)}</span>
+                    )}
+                  </div>
+                );
+              })}
+
+              {activeCutoff.cardLinkedBills.map(({ bill, cardLabel }) => {
+                const isPaid = bill.lastPaidMonth === cutoffMonth;
+                const paidEarly =
+                  isPaid &&
+                  bill.lastPaidDate &&
+                  bill.lastPaidDate.startsWith(cutoffMonth) &&
+                  Number(bill.lastPaidDate.slice(8, 10)) < bill.dueDay;
+                return (
+                  <div
+                    key={bill.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold truncate">{bill.name}</p>
+                      <p className="text-[11px] text-[var(--capy-text-muted)] truncate">
+                        Via {cardLabel} · Due {bill.dueDay}th ({formatMonthLabel(cutoffMonth)})
+                        {isPaid && bill.lastPaidDate
+                          ? ` · Paid ${bill.lastPaidDate}${paidEarly ? ' (Advance)' : ''}`
+                          : ' · In card due'}
+                      </p>
+                    </div>
+                    {isPaid ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 font-semibold shrink-0">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Paid
+                      </span>
+                    ) : (
+                      <span className="font-bold font-mono-num text-[var(--capy-text-muted)] shrink-0">
+                        {formatPHP(bill.amount)}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Credit Card Health Per Card */}
@@ -401,7 +590,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuic
           </div>
           <button
             type="button"
-            onClick={() => onNavigate('cards')}
+            onClick={() => onNavigate('wallets')}
             className="text-xs font-semibold text-[var(--capy-accent)] hover:underline whitespace-nowrap"
           >
             Manage Cards
@@ -413,7 +602,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuic
             <p className="text-sm text-[var(--capy-text-muted)]">No credit cards added yet.</p>
             <button
               type="button"
-              onClick={() => onNavigate('cards')}
+              onClick={() => onNavigate('wallets')}
               className="min-h-[40px] px-4 py-2 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold"
             >
               Add Credit Card
@@ -432,9 +621,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuic
                       {s.card.bankName} {s.card.cardName}
                     </p>
                     <p className="text-xs text-[var(--capy-text-muted)] font-mono-num">
-                      •• {s.card.last4 || '0000'} · SOA {s.card.soaDay}th · Due {s.card.dueDay}th · {s.card.cutoffAssignment} Cutoff
+                      •• {s.card.last4 || '0000'} · SOA {formatOrdinalDay(s.card.soaDay)} → Due{' '}
+                      {formatOrdinalDay(s.card.dueDay)}
+                      {s.card.dueDay < s.card.soaDay ? ' (next mo)' : ''} · Plan pay{' '}
+                      {formatShortDate(s.cycleInfo.plannedPayDateISO)}
                     </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCutoffMonth(s.cycleInfo.cutoffMonthKey);
+                      setSelectedCutoffTab(s.card.cutoffAssignment);
+                      setCustomPayCardId(s.card.id);
+                      setCustomPayAmount(String(Math.round(s.monthlyDueRemaining)));
+                      setCustomPayAccountId(accounts[0]?.id || '');
+                      setCustomPaySoaMonth(s.cycleInfo.soaMonthKey);
+                      setShowCutoffDuesModal(true);
+                    }}
+                    className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold shrink-0 transition-colors ${
+                      s.monthlyDueRemaining <= 0.01 && s.card.lastStatementPaidMonth === curMonth
+                        ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                        : 'border border-[var(--capy-border)] bg-[var(--capy-surface)] hover:bg-[var(--capy-surface-muted)] text-[var(--capy-accent)]'
+                    }`}
+                  >
+                    {s.monthlyDueRemaining <= 0.01 && s.card.lastStatementPaidMonth === curMonth ? 'Paid' : 'Pay'}
+                  </button>
                 </div>
 
                 <div>
@@ -524,12 +735,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuic
 
         {/* Online Platforms */}
         <div className="lg:col-span-4 rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-base font-bold">Online Shopping Platforms</h3>
               <p className="text-xs text-[var(--capy-text-muted)]">TikTok Shop, Shopee, Lazada & Pinduoduo</p>
             </div>
-            <ShoppingBag className="w-4 h-4 text-[var(--capy-text-muted)]" />
+            <button
+              type="button"
+              onClick={() => onNavigate('expenses')}
+              className="text-xs font-semibold text-[var(--capy-accent)] hover:underline whitespace-nowrap"
+            >
+              Expenses
+            </button>
           </div>
           <div className="h-60">
             <ResponsiveContainer width="100%" height="100%">
@@ -605,31 +822,47 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuic
 
         {recentTransactions.length === 0 ? (
           <p className="text-sm text-[var(--capy-text-muted)] py-6 text-center">
-            No transactions yet. Tap the + button to log your first expense or salary inflow.
+            No transactions yet. Tap the + button to log an expense, deposit, or withdrawal.
           </p>
         ) : (
           <div className="divide-y divide-[var(--capy-border)]">
-            {recentTransactions.map((tx) => (
-              <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold truncate">{tx.merchant}</p>
-                  <p className="text-xs text-[var(--capy-text-muted)] truncate">
-                    {tx.category} · {tx.platform} · {tx.sourceLabel} · {tx.dateISO.replace('T', ' ')}
-                    {tx.isForSomeoneElse ? ` · For ${tx.borrowerName}` : ''}
-                  </p>
+            {recentTransactions.map((tx) => {
+              const isDeposit = tx.type === 'income';
+              const isWithdrawal = tx.category === 'Cash Withdrawal';
+              return (
+                <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold truncate">
+                      {isDeposit
+                        ? `Deposit · ${tx.merchant}`
+                        : isWithdrawal
+                          ? `Withdraw · ${tx.merchant}`
+                          : tx.merchant}
+                    </p>
+                    <p className="text-xs text-[var(--capy-text-muted)] truncate">
+                      {isDeposit
+                        ? `To ${tx.sourceLabel}`
+                        : `${tx.category} · ${tx.platform} · ${tx.sourceLabel}`}{' '}
+                      · {tx.dateISO.replace('T', ' ')}
+                      {tx.isForSomeoneElse ? ` · For ${tx.borrowerName}` : ''}
+                      {tx.notes ? ` · ${tx.notes}` : ''}
+                    </p>
+                  </div>
+                  <span
+                    className={`text-sm font-bold font-mono-num shrink-0 ${
+                      isDeposit
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : isWithdrawal
+                          ? 'text-[var(--capy-accent)]'
+                          : 'text-[var(--capy-text)]'
+                    }`}
+                  >
+                    {isDeposit ? '+' : isWithdrawal ? '⇄ ' : '-'}
+                    {formatPHP(tx.amount)}
+                  </span>
                 </div>
-                <span
-                  className={`text-sm font-bold font-mono-num shrink-0 ${
-                    tx.type === 'income'
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-[var(--capy-text)]'
-                  }`}
-                >
-                  {tx.type === 'income' ? '+' : '-'}
-                  {formatPHP(tx.amount)}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -638,6 +871,340 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate, onQuic
         open={showHistoryModal}
         onClose={() => setShowHistoryModal(false)}
       />
+
+      <WithdrawToCashModal
+        open={showWithdrawModal}
+        onClose={() => setShowWithdrawModal(false)}
+      />
+
+      {/* Cutoff Dues Pop-out Window */}
+      {showCutoffDuesModal && (() => {
+        const resolvedQuickAccId =
+          quickPayAccountId === '__none__'
+            ? ''
+            : accounts.some((a) => a.id === quickPayAccountId)
+              ? quickPayAccountId
+              : accounts[0]?.id || '';
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowCutoffDuesModal(false);
+            }}
+          >
+            <div className="w-full sm:max-w-xl max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4 shadow-2xl">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-bold tracking-tight">
+                    {selectedCutoffTab} Cutoff Dues · {formatMonthLabel(cutoffMonth)}
+                  </h3>
+                  <p className="text-xs text-[var(--capy-text-muted)]">
+                    Planned Payday: <strong className="text-[var(--capy-text)]">{formatShortDate(activeCutoff.plannedPayDateISO)}</strong>{' '}
+                    (paid before next SOA)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCutoffDuesModal(false)}
+                  aria-label="Close cutoff dues window"
+                  className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Switch Cutoff Inside Pop-out & Select Payment Wallet */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div>
+                  <label className="block text-[11px] font-medium text-[var(--capy-text-muted)] mb-1">
+                    Salary Cutoff
+                  </label>
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--capy-surface-muted)]">
+                    {(['15th', '30th'] as CutoffCycle[]).map((cycle) => (
+                      <button
+                        key={cycle}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCutoffTab(cycle);
+                          setCustomPayCardId(null);
+                        }}
+                        className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors ${
+                          selectedCutoffTab === cycle
+                            ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
+                            : 'text-[var(--capy-text-muted)]'
+                        }`}
+                      >
+                        {cycle} Cutoff
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-[var(--capy-text-muted)] mb-1">
+                    Wallet / Bank for 1-Tap Mark Paid
+                  </label>
+                  <select
+                    value={quickPayAccountId || accounts[0]?.id || '__none__'}
+                    onChange={(e) => setQuickPayAccountId(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-xs"
+                  >
+                    {accounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} ({formatPHP(acc.balance)})
+                      </option>
+                    ))}
+                    <option value="__none__">Mark Paid Only (No wallet deduction)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Credit Cards Due in This Cutoff */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[var(--capy-text-muted)]">
+                    Credit Cards Due ({activeCutoff.cutoffCardItems.length})
+                  </span>
+                  <span className="font-mono-num font-bold text-[var(--capy-text)]">
+                    My Share: {formatPHP(activeCutoff.cardMyShare)}
+                  </span>
+                </div>
+
+                {activeCutoff.cutoffCardItems.length === 0 ? (
+                  <p className="text-xs text-[var(--capy-text-muted)] rounded-2xl border border-dashed border-[var(--capy-border)] p-4 text-center">
+                    No credit cards assigned to the {selectedCutoffTab} cutoff.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {activeCutoff.cutoffCardItems.map((item) => {
+                      const { card } = item.summary;
+                      const isCustomOpen = customPayCardId === card.id;
+                      const isBusy = payingCardBusyId === card.id;
+
+                      return (
+                        <div
+                          key={card.id}
+                          className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] p-4 space-y-3"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: card.accentColor || 'var(--capy-accent)' }}
+                                />
+                                <p className="text-sm font-bold truncate">
+                                  {card.bankName} {card.cardName}
+                                </p>
+                                <span className="text-[11px] font-mono-num text-[var(--capy-text-muted)]">
+                                  •• {card.last4 || '0000'}
+                                </span>
+                                {item.isPaid && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    Paid
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-[var(--capy-text-muted)] font-mono-num">
+                                SOA {formatShortDate(item.cycleInfo.soaDateISO)} → Due{' '}
+                                {formatShortDate(item.cycleInfo.dueDateISO)}
+                                {item.cycleInfo.dueIsNextMonth ? ' (next month)' : ''} · Plan pay{' '}
+                                {formatShortDate(item.cycleInfo.plannedPayDateISO)}
+                              </p>
+                              <p className="text-[11px] text-[var(--capy-text-muted)] font-mono-num">
+                                My share: <strong className="text-[var(--capy-text)]">{formatPHP(item.myShareRemaining)}</strong>
+                                {item.othersShareDue > 0 && (
+                                  <span> · Collectibles: {formatPHP(item.othersShareDue)}</span>
+                                )}
+                                {item.paidAmount > 0 && (
+                                  <span className="text-emerald-700 dark:text-emerald-400">
+                                    {' '}
+                                    · Paid {formatPHP(item.paidAmount)}
+                                  </span>
+                                )}
+                                {item.postSoaUnbilled > 0 && (
+                                  <span> · Next SOA unbilled {formatPHP(item.postSoaUnbilled)}</span>
+                                )}
+                              </p>
+                            </div>
+
+                            <div className="text-left sm:text-right shrink-0">
+                              <span className="text-[11px] text-[var(--capy-text-muted)] block">Remaining Due</span>
+                              <span className="text-base font-bold font-mono-num">
+                                {formatPHP(item.remainingDue)}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Per-Card Action Buttons */}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {!item.isPaid && item.remainingDue > 0.01 && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={async () => {
+                                  setPayingCardBusyId(card.id);
+                                  try {
+                                    await payCreditCardStatement(
+                                      card.id,
+                                      item.remainingDue,
+                                      resolvedQuickAccId,
+                                      item.soaMonthKey
+                                    );
+                                  } finally {
+                                    setPayingCardBusyId(null);
+                                  }
+                                }}
+                                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>{isBusy ? 'Saving...' : 'Mark Paid'}</span>
+                              </button>
+                            )}
+                            {!item.isPaid && item.grossTotal <= 0.01 && (
+                              <span className="min-h-[38px] inline-flex items-center px-3 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface-muted)] text-xs font-medium text-[var(--capy-text-muted)]">
+                                No balance due
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isCustomOpen) {
+                                  setCustomPayCardId(null);
+                                } else {
+                                  setCustomPayCardId(card.id);
+                                  setCustomPayAmount(
+                                    String(Math.round(item.remainingDue > 0 ? item.remainingDue : item.myShareGross))
+                                  );
+                                  setCustomPayAccountId(resolvedQuickAccId);
+                                  setCustomPaySoaMonth(item.soaMonthKey);
+                                }
+                              }}
+                              className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] text-xs font-semibold hover:bg-[var(--capy-surface-muted)]"
+                            >
+                              <CardIcon className="w-3.5 h-3.5 text-[var(--capy-accent)]" />
+                              <span>{isCustomOpen ? 'Hide Payment' : 'Make Payment'}</span>
+                            </button>
+                          </div>
+
+                          {/* Inline Make Payment Form */}
+                          {isCustomOpen && (
+                            <form
+                              onSubmit={async (e) => {
+                                e.preventDefault();
+                                const amt = parseFloat(customPayAmount) || 0;
+                                if (amt < 0) return;
+                                setPayingCardBusyId(card.id);
+                                try {
+                                  await payCreditCardStatement(
+                                    card.id,
+                                    amt,
+                                    customPayAccountId,
+                                    customPaySoaMonth || item.soaMonthKey
+                                  );
+                                  setCustomPayCardId(null);
+                                } finally {
+                                  setPayingCardBusyId(null);
+                                }
+                              }}
+                              className="pt-3 border-t border-[var(--capy-border)] grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+                            >
+                              <div className="sm:col-span-4">
+                                <label className="block text-[11px] font-medium text-[var(--capy-text-muted)] mb-1">
+                                  Amount (₱)
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0.01"
+                                  required
+                                  value={customPayAmount}
+                                  onChange={(e) => setCustomPayAmount(e.target.value)}
+                                  className="w-full min-h-[40px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 text-sm font-bold font-mono-num"
+                                />
+                              </div>
+                              <div className="sm:col-span-5">
+                                <label className="block text-[11px] font-medium text-[var(--capy-text-muted)] mb-1">
+                                  Deduct From
+                                </label>
+                                <select
+                                  value={customPayAccountId}
+                                  onChange={(e) => setCustomPayAccountId(e.target.value)}
+                                  className="w-full min-h-[40px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-2.5 text-xs"
+                                >
+                                  {accounts.map((acc) => (
+                                    <option key={acc.id} value={acc.id}>
+                                      {acc.name} ({formatPHP(acc.balance)})
+                                    </option>
+                                  ))}
+                                  <option value="">Mark Paid Only (No deduction)</option>
+                                </select>
+                              </div>
+                              <div className="sm:col-span-3">
+                                <button
+                                  type="submit"
+                                  disabled={isBusy}
+                                  className="w-full min-h-[40px] rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+                                >
+                                  {isBusy ? 'Paying...' : 'Confirm'}
+                                </button>
+                              </div>
+                            </form>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Recurring Bills Summary inside Pop-out */}
+              {activeCutoff.assignedBills.length > 0 && (
+                <div className="pt-2 border-t border-[var(--capy-border)] space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-[var(--capy-text-muted)]">
+                      Direct Bills in {selectedCutoffTab} Cutoff ({activeCutoff.assignedBills.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCutoffDuesModal(false);
+                        onNavigate('bills');
+                      }}
+                      className="font-semibold text-[var(--capy-accent)] hover:underline"
+                    >
+                      Open Bills
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    {activeCutoff.assignedBills.map((bill) => {
+                      const billPaid = bill.lastPaidMonth === cutoffMonth;
+                      return (
+                        <div
+                          key={bill.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 py-2 text-xs"
+                        >
+                          <span className="truncate font-medium">
+                            {bill.name} · Due {formatOrdinalDay(bill.dueDay)}
+                          </span>
+                          {billPaid ? (
+                            <span className="text-emerald-700 dark:text-emerald-400 font-semibold shrink-0">
+                              Paid{bill.lastPaidDate ? ` (${bill.lastPaidDate})` : ''}
+                            </span>
+                          ) : (
+                            <span className="font-mono-num font-bold shrink-0">{formatPHP(bill.amount)}</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

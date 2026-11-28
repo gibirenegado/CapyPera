@@ -5,6 +5,7 @@ import type {
   Installment,
   Pautang,
   RecurringBill,
+  ShopBillingAccount,
   Transaction,
 } from '../types/finance';
 import { getCurrentMonthKey } from './financeMath';
@@ -12,6 +13,7 @@ import { getCurrentMonthKey } from './financeMath';
 export interface SampleDataset {
   accounts: Omit<Account, 'userId' | 'createdAt' | 'updatedAt'>[];
   creditCards: Omit<CreditCard, 'userId' | 'createdAt' | 'updatedAt'>[];
+  shopAccounts: Omit<ShopBillingAccount, 'userId' | 'createdAt' | 'updatedAt'>[];
   installments: Omit<Installment, 'userId' | 'createdAt' | 'updatedAt'>[];
   transactions: Omit<Transaction, 'userId' | 'createdAt' | 'updatedAt'>[];
   recurringBills: Omit<RecurringBill, 'userId' | 'createdAt' | 'updatedAt'>[];
@@ -134,6 +136,23 @@ export function buildSampleDataset(refDate = new Date()): SampleDataset {
     },
   ];
 
+  const shopAccounts: SampleDataset['shopAccounts'] = [
+    {
+      id: 'shop-shopee',
+      platformName: 'Shopee',
+      hasSoaDue: true,
+      billingLabel: 'SPayLater',
+      totalLimit: 25000,
+      soaDay: 25,
+      dueDay: 5,
+      cutoffAssignment: '30th',
+      statementPaidAmount: 0,
+      lastStatementPaidMonth: '',
+      accentColor: '#EE4D2D',
+      isSample: true,
+    },
+  ];
+
   const installments: SampleDataset['installments'] = [
     {
       id: 'inst-macbook',
@@ -193,6 +212,23 @@ export function buildSampleDataset(refDate = new Date()): SampleDataset {
       startDate: `${shiftMonth(curMonth, -2)}-20`,
       totalTerms: 12,
       paidTerms: 2,
+      isBorrowed: false,
+      borrowerName: '',
+      borrowerPaidCurrentMonth: false,
+      cutoffOverride: 'card_default',
+      isSample: true,
+    },
+    {
+      id: 'inst-shopee-desk',
+      cardId: 'shop-shopee',
+      billingSourceType: 'shop',
+      itemName: 'Ergonomic Standing Desk (SPayLater)',
+      merchant: 'Shopee',
+      totalAmount: 9600,
+      monthlyAmortization: 1600,
+      startDate: `${shiftMonth(curMonth, -1)}-12`,
+      totalTerms: 6,
+      paidTerms: 1,
       isBorrowed: false,
       borrowerName: '',
       borrowerPaidCurrentMonth: false,
@@ -674,6 +710,7 @@ export function buildSampleDataset(refDate = new Date()): SampleDataset {
   return {
     accounts,
     creditCards,
+    shopAccounts,
     installments,
     transactions,
     recurringBills,

@@ -91,13 +91,51 @@
         "updatedAt"
       ]
     },
+    "ShopBillingAccount": {
+      "title": "ShopBillingAccount",
+      "description": "Online shopping platform PayLater / BNPL billing configuration with optional SOA, due date, and cutoff assignment.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "platformName": { "type": "string", "maxLength": 40 },
+        "hasSoaDue": { "type": "boolean" },
+        "billingLabel": { "type": "string", "maxLength": 40 },
+        "totalLimit": { "type": "number" },
+        "soaDay": { "type": "integer" },
+        "dueDay": { "type": "integer" },
+        "cutoffAssignment": { "type": "string", "enum": ["15th", "30th"] },
+        "statementPaidAmount": { "type": "number" },
+        "lastStatementPaidMonth": { "type": "string", "maxLength": 7 },
+        "accentColor": { "type": "string", "maxLength": 20 },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "platformName",
+        "hasSoaDue",
+        "billingLabel",
+        "totalLimit",
+        "soaDay",
+        "dueDay",
+        "cutoffAssignment",
+        "statementPaidAmount",
+        "lastStatementPaidMonth",
+        "accentColor",
+        "isSample",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "Installment": {
       "title": "Installment",
-      "description": "Ongoing credit card installment plan with personal or borrower share tagging.",
+      "description": "Ongoing credit card or shop BNPL installment plan with personal or borrower share tagging.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "cardId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "billingSourceType": { "type": "string", "enum": ["card", "shop"] },
         "itemName": { "type": "string", "maxLength": 100 },
         "merchant": { "type": "string", "maxLength": 60 },
         "totalAmount": { "type": "number" },
@@ -109,6 +147,8 @@
         "borrowerName": { "type": "string", "maxLength": 60 },
         "borrowerPaidCurrentMonth": { "type": "boolean" },
         "cutoffOverride": { "type": "string", "enum": ["card_default", "15th", "30th"] },
+        "installmentKind": { "type": "string", "enum": ["purchase", "cash_advance"] },
+        "depositAccountId": { "type": "string", "maxLength": 128 },
         "isSample": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -143,7 +183,7 @@
         "category": { "type": "string", "maxLength": 40 },
         "merchant": { "type": "string", "maxLength": 80 },
         "platform": { "type": "string", "maxLength": 40 },
-        "paymentMethod": { "type": "string", "enum": ["cash", "ewallet", "bank", "credit_card", "spaylater", "lazpaylater", "cod"] },
+        "paymentMethod": { "type": "string", "enum": ["cash", "ewallet", "bank", "credit_card", "spaylater", "lazpaylater", "shop_paylater", "cod"] },
         "sourceId": { "type": "string", "maxLength": 128 },
         "sourceLabel": { "type": "string", "maxLength": 60 },
         "dateISO": { "type": "string", "maxLength": 25 },
@@ -191,7 +231,10 @@
         "dueDay": { "type": "integer" },
         "cutoffCycle": { "type": "string", "enum": ["15th", "30th"] },
         "lastPaidMonth": { "type": "string", "maxLength": 7 },
+        "lastPaidDate": { "type": "string", "maxLength": 10 },
         "defaultAccountId": { "type": "string", "maxLength": 128 },
+        "paymentMethodType": { "type": "string", "enum": ["account", "credit_card"] },
+        "defaultCardId": { "type": "string", "maxLength": 128 },
         "notes": { "type": "string", "maxLength": 160 },
         "isActive": { "type": "boolean" },
         "isSample": { "type": "boolean" },
@@ -298,9 +341,13 @@
       "schema": { "$ref": "#/entities/CreditCard" },
       "description": "User-owned credit card profiles."
     },
+    "/users/{userId}/shopAccounts/{shopId}": {
+      "schema": { "$ref": "#/entities/ShopBillingAccount" },
+      "description": "User-owned online shop PayLater / BNPL billing profiles with optional SOA and due dates."
+    },
     "/users/{userId}/installments/{installmentId}": {
       "schema": { "$ref": "#/entities/Installment" },
-      "description": "User-owned credit card installment plans."
+      "description": "User-owned credit card and shop BNPL installment plans."
     },
     "/users/{userId}/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/Transaction" },

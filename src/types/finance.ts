@@ -4,9 +4,14 @@ export type BgPreset = 'sand' | 'sage' | 'lavender' | 'slate' | 'classic' | 'cus
 export type CutoffCycle = '15th' | '30th';
 export type AccountType = 'cash' | 'ewallet' | 'bank';
 export type TransactionType = 'expense' | 'income' | 'card_charge' | 'payment';
-export type PaymentMethod = 'cash' | 'ewallet' | 'bank' | 'credit_card' | 'spaylater' | 'lazpaylater' | 'cod';
+export type PaymentMethod = 'cash' | 'ewallet' | 'bank' | 'credit_card' | 'spaylater' | 'lazpaylater' | 'shop_paylater' | 'cod';
 export type BillCategory = 'utility' | 'housing' | 'government' | 'subscription' | 'other';
 export type PautangStatus = 'unpaid' | 'partial' | 'paid';
+export type InstallmentKind = 'purchase' | 'cash_advance';
+export type BillingSourceType = 'card' | 'shop';
+export type BillPaymentMethodType = 'account' | 'credit_card';
+
+export const INSTALLMENT_TERM_PRESETS = [3, 6, 9, 12, 18, 24, 36, 48, 60] as const;
 
 export interface UserWorkspace {
   userId: string;
@@ -56,10 +61,29 @@ export interface CreditCard {
   updatedAt?: unknown;
 }
 
+export interface ShopBillingAccount {
+  id: string;
+  userId: string;
+  platformName: string;
+  hasSoaDue: boolean;
+  billingLabel: string;
+  totalLimit: number;
+  soaDay: number;
+  dueDay: number;
+  cutoffAssignment: CutoffCycle;
+  statementPaidAmount: number;
+  lastStatementPaidMonth: string;
+  accentColor: string;
+  isSample: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface Installment {
   id: string;
   userId: string;
   cardId: string;
+  billingSourceType?: BillingSourceType;
   itemName: string;
   merchant: string;
   totalAmount: number;
@@ -71,6 +95,8 @@ export interface Installment {
   borrowerName: string;
   borrowerPaidCurrentMonth: boolean;
   cutoffOverride: 'card_default' | CutoffCycle;
+  installmentKind?: InstallmentKind;
+  depositAccountId?: string;
   isSample: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -108,7 +134,10 @@ export interface RecurringBill {
   dueDay: number;
   cutoffCycle: CutoffCycle;
   lastPaidMonth: string;
+  lastPaidDate?: string;
   defaultAccountId: string;
+  paymentMethodType?: BillPaymentMethodType;
+  defaultCardId?: string;
   notes: string;
   isActive: boolean;
   isSample: boolean;
@@ -150,7 +179,35 @@ export interface BorrowedDebt {
   updatedAt?: unknown;
 }
 
-export type ActiveTab = 'dashboard' | 'accounts' | 'cards' | 'calendar' | 'bills' | 'settings';
+export type ActiveTab = 'dashboard' | 'wallets' | 'expenses' | 'calendar' | 'bills' | 'settings';
+
+export interface SplitBillParticipant {
+  id: string;
+  name: string;
+  amount: number;
+  isMe: boolean;
+}
+
+export interface SplitBillSummary {
+  mode: 'equal' | 'custom';
+  totalAmount: number;
+  splitCount: number;
+  myShare: number;
+  othersShare: number;
+  participants: SplitBillParticipant[];
+  trackInReceivables: boolean;
+}
+
+export const DEPOSIT_SOURCES = [
+  'Salary',
+  'Allowance',
+  'Freelance',
+  'Business',
+  'Bonus / 13th Month',
+  'Gift',
+  'Refund',
+  'Other',
+] as const;
 
 export const DEFAULT_SHOPPING_PLATFORMS = [
   'TikTok Shop',

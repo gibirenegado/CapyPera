@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import {
   CalendarDays,
-  CreditCard,
   LayoutDashboard,
   Moon,
   Plus,
   Receipt,
   Settings,
+  ShoppingBag,
   Sun,
   Wallet,
 } from 'lucide-react';
@@ -15,19 +15,20 @@ import { AccountsView } from './components/AccountsView';
 import { BillsAndPautangView } from './components/BillsAndPautangView';
 import { CalendarView } from './components/CalendarView';
 import { CapybaraCoinLogo } from './components/CapybaraCoinLogo';
-import { CardsAndShoppingView } from './components/CardsAndShoppingView';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ExpensesView } from './components/ExpensesView';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { QuickAddModal } from './components/QuickAddModal';
+import { QuickAddModal, type QuickAddEntryMode } from './components/QuickAddModal';
 import { SettingsView } from './components/SettingsView';
+import { WithdrawToCashModal } from './components/WithdrawToCashModal';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
-import type { ActiveTab } from './types/finance';
+import type { AccountType, ActiveTab, PaymentMethod } from './types/finance';
 
 const NAV_ITEMS: Array<{ id: ActiveTab; label: string; shortLabel: string; icon: React.FC<{ className?: string }> }> = [
   { id: 'dashboard', label: 'Dashboard', shortLabel: 'Home', icon: LayoutDashboard },
-  { id: 'accounts', label: 'Wallets & Cutoff', shortLabel: 'Wallets', icon: Wallet },
-  { id: 'cards', label: 'Cards & Shops', shortLabel: 'Cards', icon: CreditCard },
+  { id: 'wallets', label: 'Wallets & Cards', shortLabel: 'Wallets', icon: Wallet },
+  { id: 'expenses', label: 'Expenses', shortLabel: 'Expenses', icon: ShoppingBag },
   { id: 'calendar', label: 'Calendar', shortLabel: 'Calendar', icon: CalendarDays },
   { id: 'bills', label: 'Bills & Pautang', shortLabel: 'Bills', icon: Receipt },
 ];
@@ -36,7 +37,12 @@ const CapyPeraShell: React.FC = () => {
   const { authMode, workspace, isLoadingData, updateThemeSettings } = useFinance();
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickAddMode, setQuickAddMode] = useState<'expense' | 'income' | 'online'>('expense');
+  const [quickAddMode, setQuickAddMode] = useState<QuickAddEntryMode>('chooser');
+  const [quickAddCardId, setQuickAddCardId] = useState<string | undefined>(undefined);
+  const [quickAddPaymentMethod, setQuickAddPaymentMethod] = useState<PaymentMethod | undefined>(undefined);
+  const [quickAddAccountId, setQuickAddAccountId] = useState<string | undefined>(undefined);
+  const [quickAddDestType, setQuickAddDestType] = useState<AccountType | undefined>(undefined);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
 
   if (authMode === 'loading') {
     return (
@@ -56,8 +62,20 @@ const CapyPeraShell: React.FC = () => {
     );
   }
 
-  const openQuickAdd = (mode: 'expense' | 'income' | 'online' = 'expense') => {
+  const openQuickAdd = (
+    mode: QuickAddEntryMode = 'chooser',
+    opts?: {
+      cardId?: string;
+      paymentMethod?: PaymentMethod;
+      accountId?: string;
+      destType?: AccountType;
+    }
+  ) => {
     setQuickAddMode(mode);
+    setQuickAddCardId(opts?.cardId);
+    setQuickAddPaymentMethod(opts?.paymentMethod);
+    setQuickAddAccountId(opts?.accountId);
+    setQuickAddDestType(opts?.destType);
     setQuickAddOpen(true);
   };
 
@@ -90,7 +108,7 @@ const CapyPeraShell: React.FC = () => {
           {/* Primary Quick Add Button */}
           <button
             type="button"
-            onClick={() => openQuickAdd('expense')}
+            onClick={() => openQuickAdd('chooser')}
             className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--capy-accent)] text-white text-sm font-semibold hover:opacity-90 transition-opacity shadow-xs"
           >
             <Plus className="w-4 h-4" />
@@ -208,15 +226,19 @@ const CapyPeraShell: React.FC = () => {
               {activeTab === 'dashboard' && (
                 <DashboardView
                   onNavigate={(tab) => setActiveTab(tab)}
-                  onQuickAdd={() => openQuickAdd('expense')}
+                  onQuickAdd={() => openQuickAdd('chooser')}
+                  onOpenDeposit={(accountId) => openQuickAdd('deposit', { accountId })}
                 />
               )}
-              {activeTab === 'accounts' && (
-                <AccountsView onOpenIncomeEntry={() => openQuickAdd('income')} />
+              {activeTab === 'wallets' && (
+                <AccountsView
+                  onOpenDeposit={(opts) => openQuickAdd('deposit', opts)}
+                  onOpenCardExpenseModal={(cardId) =>
+                    openQuickAdd('expense', { cardId, paymentMethod: 'credit_card' })
+                  }
+                />
               )}
-              {activeTab === 'cards' && (
-                <CardsAndShoppingView onOpenOnlineOrderModal={() => openQuickAdd('online')} />
-              )}
+              {activeTab === 'expenses' && <ExpensesView />}
               {activeTab === 'calendar' && <CalendarView />}
               {activeTab === 'bills' && <BillsAndPautangView />}
               {activeTab === 'settings' && <SettingsView />}
@@ -228,8 +250,8 @@ const CapyPeraShell: React.FC = () => {
       {/* Prominent Floating Action Button (FAB) */}
       <button
         type="button"
-        onClick={() => openQuickAdd('expense')}
-        aria-label="Quick add expense or entry"
+        onClick={() => openQuickAdd('chooser')}
+        aria-label="Quick add entry"
         className="fixed right-4 bottom-20 md:right-7 md:bottom-7 z-40 h-14 w-14 rounded-2xl bg-[var(--capy-accent)] text-white shadow-lg flex items-center justify-center hover:opacity-95 active:scale-95 transition-transform"
       >
         <Plus className="w-6 h-6" />
@@ -258,14 +280,30 @@ const CapyPeraShell: React.FC = () => {
         })}
       </nav>
 
-      {/* Quick Add Expense Modal */}
+      {/* Quick Add Entry Modal */}
       {quickAddOpen && (
         <QuickAddModal
           open={quickAddOpen}
           initialMode={quickAddMode}
-          onClose={() => setQuickAddOpen(false)}
+          initialCardId={quickAddCardId}
+          initialPaymentMethod={quickAddPaymentMethod}
+          initialAccountId={quickAddAccountId}
+          initialDestType={quickAddDestType}
+          onChooseWithdraw={() => {
+            setQuickAddOpen(false);
+            setWithdrawOpen(true);
+          }}
+          onClose={() => {
+            setQuickAddOpen(false);
+            setQuickAddCardId(undefined);
+            setQuickAddPaymentMethod(undefined);
+            setQuickAddAccountId(undefined);
+            setQuickAddDestType(undefined);
+          }}
         />
       )}
+
+      <WithdrawToCashModal open={withdrawOpen} onClose={() => setWithdrawOpen(false)} />
 
       <OfflineIndicator />
     </div>

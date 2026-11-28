@@ -40,6 +40,10 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/users/$(userId)/creditCards/$(cardId));
     }
 
+    function shopAccountExists(userId, shopId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/shopAccounts/$(shopId));
+    }
+
     function isBoundedString(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
@@ -135,6 +139,35 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: ShopBillingAccount
+    function isValidShopBillingAccount(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'platformName', 'hasSoaDue', 'billingLabel', 'totalLimit',
+        'soaDay', 'dueDay', 'cutoffAssignment', 'statementPaidAmount',
+        'lastStatementPaidMonth', 'accentColor', 'isSample', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'platformName', 'hasSoaDue', 'billingLabel', 'totalLimit',
+        'soaDay', 'dueDay', 'cutoffAssignment', 'statementPaidAmount',
+        'lastStatementPaidMonth', 'accentColor', 'isSample', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      isBoundedString(data.platformName, 1, 40) &&
+      data.hasSoaDue is bool &&
+      isBoundedString(data.billingLabel, 1, 40) &&
+      isValidNumber(data.totalLimit, 0, 100000000) &&
+      isValidInt(data.soaDay, 1, 31) &&
+      isValidInt(data.dueDay, 1, 31) &&
+      data.cutoffAssignment in ['15th', '30th'] &&
+      isValidNumber(data.statementPaidAmount, 0, 100000000) &&
+      isBoundedString(data.lastStatementPaidMonth, 0, 7) &&
+      isBoundedString(data.accentColor, 1, 20) &&
+      data.isSample is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     // Validation Blueprint: Installment
     function isValidInstallment(data, userId) {
       return data.keys().hasAll([
@@ -143,15 +176,17 @@ service cloud.firestore {
         'isBorrowed', 'borrowerName', 'borrowerPaidCurrentMonth',
         'cutoffOverride', 'isSample', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'userId', 'cardId', 'itemName', 'merchant', 'totalAmount',
+        'userId', 'cardId', 'billingSourceType', 'itemName', 'merchant', 'totalAmount',
         'monthlyAmortization', 'startDate', 'totalTerms', 'paidTerms',
         'isBorrowed', 'borrowerName', 'borrowerPaidCurrentMonth',
-        'cutoffOverride', 'isSample', 'createdAt', 'updatedAt'
+        'cutoffOverride', 'installmentKind', 'depositAccountId',
+        'isSample', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.userId) &&
       data.userId == userId &&
       data.userId == request.auth.uid &&
       isValidId(data.cardId) &&
+      (!('billingSourceType' in data) || data.billingSourceType in ['card', 'shop']) &&
       isBoundedString(data.itemName, 1, 100) &&
       isBoundedString(data.merchant, 1, 60) &&
       isValidNumber(data.totalAmount, 0, 100000000) &&
@@ -164,6 +199,8 @@ service cloud.firestore {
       isBoundedString(data.borrowerName, 0, 60) &&
       data.borrowerPaidCurrentMonth is bool &&
       data.cutoffOverride in ['card_default', '15th', '30th'] &&
+      (!('installmentKind' in data) || data.installmentKind in ['purchase', 'cash_advance']) &&
+      (!('depositAccountId' in data) || isBoundedString(data.depositAccountId, 0, 128)) &&
       data.isSample is bool &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
@@ -190,7 +227,7 @@ service cloud.firestore {
       isBoundedString(data.category, 1, 40) &&
       isBoundedString(data.merchant, 1, 80) &&
       isBoundedString(data.platform, 1, 40) &&
-      data.paymentMethod in ['cash', 'ewallet', 'bank', 'credit_card', 'spaylater', 'lazpaylater', 'cod'] &&
+      data.paymentMethod in ['cash', 'ewallet', 'bank', 'credit_card', 'spaylater', 'lazpaylater', 'shop_paylater', 'cod'] &&
       isBoundedString(data.sourceId, 0, 128) &&
       isBoundedString(data.sourceLabel, 0, 60) &&
       isBoundedString(data.dateISO, 10, 25) &&
@@ -213,7 +250,8 @@ service cloud.firestore {
         'isSample', 'createdAt', 'updatedAt'
       ]) && data.keys().hasOnly([
         'userId', 'name', 'category', 'amount', 'dueDay', 'cutoffCycle',
-        'lastPaidMonth', 'defaultAccountId', 'notes', 'isActive',
+        'lastPaidMonth', 'lastPaidDate', 'defaultAccountId',
+        'paymentMethodType', 'defaultCardId', 'notes', 'isActive',
         'isSample', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.userId) &&
@@ -225,7 +263,10 @@ service cloud.firestore {
       isValidInt(data.dueDay, 1, 31) &&
       data.cutoffCycle in ['15th', '30th'] &&
       isBoundedString(data.lastPaidMonth, 0, 7) &&
+      (!('lastPaidDate' in data) || isBoundedString(data.lastPaidDate, 0, 10)) &&
       isBoundedString(data.defaultAccountId, 0, 128) &&
+      (!('paymentMethodType' in data) || data.paymentMethodType in ['account', 'credit_card']) &&
+      (!('defaultCardId' in data) || isBoundedString(data.defaultCardId, 0, 128)) &&
       isBoundedString(data.notes, 0, 160) &&
       data.isActive is bool &&
       data.isSample is bool &&
@@ -372,6 +413,34 @@ service cloud.firestore {
         allow delete: if isValidId(userId) && isValidId(cardId) && isOwner(userId) && workspaceExists(userId);
       }
 
+      // Online Shop PayLater / BNPL billing accounts subcollection
+      match /shopAccounts/{shopId} {
+        allow get: if isValidId(userId) && isValidId(shopId) && isOwner(userId) && workspaceExists(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(shopId) &&
+          isOwner(userId) &&
+          isValidShopBillingAccount(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId);
+        allow update: if isValidId(userId) && isValidId(shopId) &&
+          isOwner(userId) &&
+          isValidShopBillingAccount(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId) &&
+          (
+            // Action: Assign cutoff cycle
+            incoming().diff(existing()).affectedKeys().hasOnly(['cutoffAssignment', 'updatedAt']) ||
+            // Action: Record shop statement payment
+            incoming().diff(existing()).affectedKeys().hasOnly(['statementPaidAmount', 'lastStatementPaidMonth', 'updatedAt']) ||
+            // Action: Edit shop SOA/due & limit configuration
+            incoming().diff(existing()).affectedKeys().hasOnly(['platformName', 'hasSoaDue', 'billingLabel', 'totalLimit', 'soaDay', 'dueDay', 'cutoffAssignment', 'accentColor', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(shopId) && isOwner(userId) && workspaceExists(userId);
+      }
+
       // Installments subcollection
       match /installments/{installmentId} {
         allow get: if isValidId(userId) && isValidId(installmentId) && isOwner(userId) && workspaceExists(userId);
@@ -382,7 +451,10 @@ service cloud.firestore {
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           workspaceExists(userId) &&
-          cardExists(userId, incoming().cardId);
+          (
+            ((!('billingSourceType' in incoming()) || incoming().billingSourceType == 'card') && cardExists(userId, incoming().cardId)) ||
+            (('billingSourceType' in incoming() && incoming().billingSourceType == 'shop') && shopAccountExists(userId, incoming().cardId))
+          );
         allow update: if isValidId(userId) && isValidId(installmentId) &&
           isOwner(userId) &&
           isValidInstallment(incoming(), userId) &&
@@ -397,7 +469,7 @@ service cloud.firestore {
             // Action: Toggle borrower monthly payment status
             incoming().diff(existing()).affectedKeys().hasOnly(['borrowerPaidCurrentMonth', 'updatedAt']) ||
             // Action: Edit installment plan or cutoff override
-            incoming().diff(existing()).affectedKeys().hasOnly(['isBorrowed', 'borrowerName', 'borrowerPaidCurrentMonth', 'cutoffOverride', 'itemName', 'merchant', 'startDate', 'totalAmount', 'monthlyAmortization', 'totalTerms', 'paidTerms', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['isBorrowed', 'borrowerName', 'borrowerPaidCurrentMonth', 'cutoffOverride', 'installmentKind', 'depositAccountId', 'itemName', 'merchant', 'startDate', 'totalAmount', 'monthlyAmortization', 'totalTerms', 'paidTerms', 'updatedAt'])
           );
         allow delete: if isValidId(userId) && isValidId(installmentId) && isOwner(userId) && workspaceExists(userId);
       }
@@ -446,10 +518,10 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           workspaceExists(userId) &&
           (
-            // Action: Mark bill paid for month (with optional variable final bill amount)
-            incoming().diff(existing()).affectedKeys().hasOnly(['lastPaidMonth', 'amount', 'updatedAt']) ||
+            // Action: Mark bill paid for month (with optional variable final bill amount & payment date)
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastPaidMonth', 'lastPaidDate', 'amount', 'updatedAt']) ||
             // Action: Edit recurring bill
-            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'amount', 'dueDay', 'cutoffCycle', 'defaultAccountId', 'notes', 'isActive', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'amount', 'dueDay', 'cutoffCycle', 'defaultAccountId', 'paymentMethodType', 'defaultCardId', 'notes', 'isActive', 'updatedAt'])
           );
         allow delete: if isValidId(userId) && isValidId(billId) && isOwner(userId) && workspaceExists(userId);
       }

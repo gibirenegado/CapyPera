@@ -90,7 +90,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "976aa82ef9a5f75910b77effceef5482"
   }, {
     "url": "index.html",
-    "revision": "a3d4fc77da4e91180a482abea26770b4"
+    "revision": "b06caea53d53e039a7f0abdddd9e0bc3"
   }, {
     "url": "icon.svg",
     "revision": "73612e1a4e1e5e3175c292c11066ccad"
@@ -113,7 +113,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "src/assets/images/capybara_chill_banner_1795847213647.jpg",
     "revision": "26e7b052c06db59259aad3c21d22e56c"
   }, {
-    "url": "assets/web-Cmjzmsc5.js",
+    "url": "assets/web-BC9Aten6.js",
     "revision": null
   }, {
     "url": "assets/rolldown-runtime-DoHqwKmD.js",
@@ -122,13 +122,13 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/purify.es-BQJV6A36.js",
     "revision": null
   }, {
-    "url": "assets/index.es-Dn9K6Iuu.js",
+    "url": "assets/index.es-Lw7wrYx3.js",
     "revision": null
   }, {
-    "url": "assets/index-aMaLc3sO.css",
+    "url": "assets/index-BUbxdOCC.js",
     "revision": null
   }, {
-    "url": "assets/index-2OvDi6TW.js",
+    "url": "assets/index-B8ptqNYu.css",
     "revision": null
   }, {
     "url": "assets/html2canvas-CN9Cz3R7.js",
@@ -138,6 +138,15 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": null
   }, {
     "url": "assets/charts-DMBzhpwl.js",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261128_174112_Chrome_f63d03bf.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261128_170955_Chrome_7b4fb074.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261128_170943_Chrome_32e0aef1.jpg",
     "revision": null
   }, {
     "url": "assets/aistudio/Screenshot_20261128_163033_Chrome_ec409570.jpg",

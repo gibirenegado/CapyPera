@@ -279,27 +279,40 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
               )}
             </div>
           ) : (
-            filtered.map((tx) => (
-              <div key={tx.id} className="py-3.5 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold truncate">{tx.merchant}</p>
-                  <p className="text-xs text-[var(--capy-text-muted)] truncate">
-                    {tx.dateISO.replace('T', ' ')} · {tx.category} · {tx.platform} · {tx.paymentMethod.toUpperCase()} ({tx.sourceLabel})
-                    {tx.isForSomeoneElse ? ` · For ${tx.borrowerName}` : ''}
-                  </p>
-                  {tx.notes && (
-                    <p className="text-[11px] text-[var(--capy-text-muted)] truncate mt-0.5">{tx.notes}</p>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span
-                    className={`text-sm font-bold font-mono-num ${
-                      tx.type === 'income' ? 'text-emerald-700 dark:text-emerald-400' : ''
-                    }`}
-                  >
-                    {tx.type === 'income' ? '+' : '-'}
-                    {formatPHP(tx.amount)}
-                  </span>
+            filtered.map((tx) => {
+              const isDeposit = tx.type === 'income';
+              const isWithdrawal = tx.category === 'Cash Withdrawal';
+              return (
+                <div key={tx.id} className="py-3.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold truncate">
+                      {isDeposit
+                        ? `Deposit · ${tx.merchant}`
+                        : isWithdrawal
+                          ? `Withdraw · ${tx.merchant}`
+                          : tx.merchant}
+                    </p>
+                    <p className="text-xs text-[var(--capy-text-muted)] truncate">
+                      {tx.dateISO.replace('T', ' ')} · {tx.category} · {tx.platform} · {tx.paymentMethod.toUpperCase()} ({tx.sourceLabel})
+                      {tx.isForSomeoneElse ? ` · For ${tx.borrowerName}` : ''}
+                    </p>
+                    {tx.notes && (
+                      <p className="text-[11px] text-[var(--capy-text-muted)] truncate mt-0.5">{tx.notes}</p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`text-sm font-bold font-mono-num ${
+                        isDeposit
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : isWithdrawal
+                            ? 'text-[var(--capy-accent)]'
+                            : ''
+                      }`}
+                    >
+                      {isDeposit ? '+' : isWithdrawal ? '⇄ ' : '-'}
+                      {formatPHP(tx.amount)}
+                    </span>
                   <button
                     type="button"
                     onClick={() => deleteTransaction(tx.id)}
@@ -310,7 +323,8 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
                   </button>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
 
@@ -388,8 +402,8 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
                       <option value="ALL">All Types</option>
                       <option value="expense">Expense</option>
                       <option value="card_charge">Card Charge</option>
-                      <option value="income">Income</option>
-                      <option value="payment">Payment</option>
+                      <option value="income">Deposit / Income</option>
+                      <option value="payment">Withdraw / Payment</option>
                     </select>
                   </div>
                 </div>

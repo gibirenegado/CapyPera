@@ -39,25 +39,46 @@ import {
 import {
   applyWorkspaceTheme,
   getCurrentMonthKey,
+  getDefaultShopBillingPreset,
+  getNowDateTimeLocal,
   getTodayISO,
 } from '../lib/financeMath';
 import { buildSampleDataset } from '../lib/sampleData';
 import {
   FIELD_LIMITS,
   type Account,
+  type AccountType,
   type BgPreset,
+  type BillingSourceType,
+  type BillPaymentMethodType,
   type BorrowedDebt,
   type CreditCard,
   type CutoffCycle,
   type Installment,
+  type InstallmentKind,
   type Pautang,
   type PautangStatus,
+  type PaymentMethod,
   type RecurringBill,
   type SalarySchedule,
+  type ShopBillingAccount,
+  type SplitBillSummary,
   type ThemeMode,
   type Transaction,
+  type TransactionType,
   type UserWorkspace,
 } from '../types/finance';
+
+export interface MarkBillPaidOptions {
+  paymentMethodType?: BillPaymentMethodType;
+  paidForMonth?: string;
+  paidDateISO?: string;
+  splitBill?: {
+    payerName: string;
+    theirShareAmount: number;
+    alsoCreatePautang: boolean;
+  };
+}
 
 const GUEST_STORAGE_KEY = 'capypera_guest_workspace_v1';
 const THEME_CACHE_KEY = 'capypera_theme_cache_v1';
@@ -84,6 +105,7 @@ interface GuestSnapshot {
   workspace: UserWorkspace;
   accounts: Account[];
   creditCards: CreditCard[];
+  shopAccounts: ShopBillingAccount[];
   installments: Installment[];
   transactions: Transaction[];
   recurringBills: RecurringBill[];
@@ -147,6 +169,7 @@ function buildGuestInitialSnapshot(): GuestSnapshot {
     workspace: defaultWorkspace(userId, 'guest@capypera.local', 'Demo Workspace'),
     accounts: sample.accounts.map((a) => ({ ...a, userId })),
     creditCards: sample.creditCards.map((c) => ({ ...c, userId })),
+    shopAccounts: sample.shopAccounts.map((s) => ({ ...s, userId })),
     installments: sample.installments.map((i) => ({ ...i, userId })),
     transactions: sample.transactions.map((t) => ({ ...t, userId })),
     recurringBills: sample.recurringBills.map((b) => ({ ...b, userId })),
@@ -165,6 +188,7 @@ interface FinanceContextValue {
   workspace: UserWorkspace;
   accounts: Account[];
   creditCards: CreditCard[];
+  shopAccounts: ShopBillingAccount[];
   installments: Installment[];
   transactions: Transaction[];
   recurringBills: RecurringBill[];
@@ -202,19 +226,61 @@ interface FinanceContextValue {
     existingId?: string
   ) => Promise<void>;
   deleteAccount: (id: string) => Promise<void>;
+  withdrawToCashOnHand: (payload: {
+    fromAccountId: string;
+    toCashAccountId?: string;
+    amount: number;
+    notes?: string;
+    dateISO?: string;
+  }) => Promise<void>;
+  depositMoney: (payload: {
+    destinationType: AccountType;
+    toAccountId?: string;
+    amount: number;
+    sourceOfMoney: string;
+    notes?: string;
+    dateISO?: string;
+  }) => Promise<void>;
 
-  // Credit Cards & Installments
+  // Credit Cards, Shop PayLater & Installments
   saveCreditCard: (
     data: Omit<CreditCard, 'id' | 'userId' | 'statementPaidAmount' | 'lastStatementPaidMonth' | 'createdAt' | 'updatedAt'>,
     existingId?: string
   ) => Promise<void>;
   updateCardCutoff: (cardId: string, cutoff: CutoffCycle) => Promise<void>;
-  payCreditCardStatement: (cardId: string, amount: number, fromAccountId: string) => Promise<void>;
+  payCreditCardStatement: (
+    cardId: string,
+    amount: number,
+    fromAccountId: string,
+    targetStatementMonth?: string
+  ) => Promise<void>;
   deleteCreditCard: (id: string) => Promise<void>;
+
+  saveShopBillingAccount: (
+    data: Omit<ShopBillingAccount, 'id' | 'userId' | 'statementPaidAmount' | 'lastStatementPaidMonth' | 'createdAt' | 'updatedAt'>,
+    existingId?: string
+  ) => Promise<ShopBillingAccount>;
+  ensureShopBillingAccount: (
+    platformName: string,
+    billingLabelOverride?: string
+  ) => Promise<ShopBillingAccount>;
+  updateShopCutoff: (shopId: string, cutoff: CutoffCycle) => Promise<void>;
+  payShopStatement: (
+    shopId: string,
+    amount: number,
+    fromAccountId: string,
+    targetStatementMonth?: string
+  ) => Promise<void>;
+  deleteShopBillingAccount: (id: string) => Promise<void>;
 
   saveInstallment: (
     data: Omit<Installment, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
-    existingId?: string
+    existingId?: string,
+    options?: {
+      addCashAdvanceDeposit?: boolean;
+      depositAmount?: number;
+      depositAccountId?: string;
+    }
   ) => Promise<void>;
   advanceInstallmentTerm: (installmentId: string) => Promise<void>;
   toggleInstallmentBorrowerPaid: (installmentId: string) => Promise<void>;
@@ -225,6 +291,10 @@ interface FinanceContextValue {
     data: Omit<Transaction, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
     options?: { alsoCreatePautang?: boolean }
   ) => Promise<void>;
+  recordSplitExpense: (payload: {
+    baseData: Omit<Transaction, 'id' | 'userId' | 'createdAt' | 'updatedAt'>;
+    split: SplitBillSummary;
+  }) => Promise<void>;
   toggleTransactionBorrowerSettled: (txId: string) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
 
@@ -233,7 +303,12 @@ interface FinanceContextValue {
     data: Omit<RecurringBill, 'id' | 'userId' | 'createdAt' | 'updatedAt'>,
     existingId?: string
   ) => Promise<void>;
-  markBillPaid: (billId: string, accountId: string, finalAmount?: number) => Promise<void>;
+  markBillPaid: (
+    billId: string,
+    sourceId: string,
+    finalAmount?: number,
+    options?: MarkBillPaidOptions
+  ) => Promise<void>;
   deleteRecurringBill: (id: string) => Promise<void>;
 
   // Pautang
@@ -270,6 +345,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [creditCards, setCreditCards] = useState<CreditCard[]>([]);
+  const [shopAccounts, setShopAccounts] = useState<ShopBillingAccount[]>([]);
   const [installments, setInstallments] = useState<Installment[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [recurringBills, setRecurringBills] = useState<RecurringBill[]>([]);
@@ -310,6 +386,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (parsed && parsed.workspace && Array.isArray(parsed.accounts)) {
           return {
             ...parsed,
+            shopAccounts: Array.isArray(parsed.shopAccounts) ? parsed.shopAccounts : [],
             borrowedDebts: Array.isArray(parsed.borrowedDebts) ? parsed.borrowedDebts : [],
           };
         }
@@ -328,6 +405,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setWorkspace(snap.workspace);
     setAccounts(snap.accounts);
     setCreditCards(snap.creditCards);
+    setShopAccounts(snap.shopAccounts || []);
     setInstallments(snap.installments);
     setTransactions(snap.transactions);
     setRecurringBills(snap.recurringBills);
@@ -372,14 +450,33 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updatedAt: serverTimestamp(),
       });
     }
+    for (const shop of sample.shopAccounts) {
+      batch1.set(doc(db, 'users', uid, 'shopAccounts', shop.id), {
+        userId: uid,
+        platformName: shop.platformName,
+        hasSoaDue: shop.hasSoaDue,
+        billingLabel: shop.billingLabel,
+        totalLimit: shop.totalLimit,
+        soaDay: shop.soaDay,
+        dueDay: shop.dueDay,
+        cutoffAssignment: shop.cutoffAssignment,
+        statementPaidAmount: shop.statementPaidAmount,
+        lastStatementPaidMonth: shop.lastStatementPaidMonth,
+        accentColor: shop.accentColor,
+        isSample: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch1.commit();
 
-    // Batch 2: installments (depends on cardExists) + transactions + bills + pautang
+    // Batch 2: installments (depends on cardExists or shopAccountExists) + transactions + bills + pautang
     const batch2 = writeBatch(db);
     for (const inst of sample.installments) {
       batch2.set(doc(db, 'users', uid, 'installments', inst.id), {
         userId: uid,
         cardId: inst.cardId,
+        billingSourceType: inst.billingSourceType || 'card',
         itemName: inst.itemName,
         merchant: inst.merchant,
         totalAmount: inst.totalAmount,
@@ -559,6 +656,16 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       unsubs.push(
         onSnapshot(
+          query(collection(db, 'users', uid, 'shopAccounts'), where('userId', '==', uid)),
+          (snap) => {
+            setShopAccounts(snap.docs.map((d) => ({ ...(d.data() as Omit<ShopBillingAccount, 'id'>), id: d.id })));
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/shopAccounts`)
+        )
+      );
+
+      unsubs.push(
+        onSnapshot(
           query(collection(db, 'users', uid, 'installments'), where('userId', '==', uid)),
           (snap) => {
             setInstallments(snap.docs.map((d) => ({ ...(d.data() as Omit<Installment, 'id'>), id: d.id })));
@@ -625,6 +732,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         workspace,
         accounts,
         creditCards,
+        shopAccounts,
         installments,
         transactions,
         recurringBills,
@@ -634,6 +742,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setWorkspace(next.workspace);
       setAccounts(next.accounts);
       setCreditCards(next.creditCards);
+      setShopAccounts(next.shopAccounts);
       setInstallments(next.installments);
       setTransactions(next.transactions);
       setRecurringBills(next.recurringBills);
@@ -641,7 +750,18 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setBorrowedDebts(next.borrowedDebts);
       persistGuest(next);
     },
-    [workspace, accounts, creditCards, installments, transactions, recurringBills, pautang, borrowedDebts, persistGuest]
+    [
+      workspace,
+      accounts,
+      creditCards,
+      shopAccounts,
+      installments,
+      transactions,
+      recurringBills,
+      pautang,
+      borrowedDebts,
+      persistGuest,
+    ]
   );
 
   // Auth methods
@@ -765,6 +885,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     setAccounts([]);
     setCreditCards([]);
+    setShopAccounts([]);
     setInstallments([]);
     setTransactions([]);
     setRecurringBills([]);
@@ -939,6 +1060,270 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [isCloud, uid, updateGuestState]
   );
 
+  const withdrawToCashOnHand = useCallback<FinanceContextValue['withdrawToCashOnHand']>(
+    async ({ fromAccountId, toCashAccountId, amount, notes, dateISO }) => {
+      const fromAcc = accounts.find(
+        (a) => a.id === fromAccountId && (a.type === 'ewallet' || a.type === 'bank')
+      );
+      const safeAmt = clampNum(amount, 0.01);
+      if (!fromAcc || !Number.isFinite(amount) || amount <= 0) return;
+
+      const existingCash =
+        (toCashAccountId
+          ? accounts.find((a) => a.id === toCashAccountId && a.type === 'cash')
+          : undefined) || accounts.find((a) => a.type === 'cash');
+
+      const cashAccId = existingCash ? existingCash.id : generateId('acc');
+      const cashLabel = existingCash ? existingCash.name : 'Cash on Hand';
+      const cleanDateISO = clampStr(dateISO, 25) || getNowDateTimeLocal();
+      const cleanNotes = clampStr(
+        notes?.trim() ? notes : `Withdrawn from ${fromAcc.name} to ${cashLabel}`,
+        FIELD_LIMITS.notes
+      );
+      const txId = generateId('tx');
+
+      if (!isCloud) {
+        updateGuestState((prev) => {
+          const updatedAccounts = prev.accounts.map((a) => {
+            if (a.id === fromAcc.id) {
+              return { ...a, balance: clampNum(a.balance - safeAmt, -100000000, 1000000000) };
+            }
+            if (existingCash && a.id === existingCash.id) {
+              return { ...a, balance: clampNum(a.balance + safeAmt, -100000000, 1000000000) };
+            }
+            return a;
+          });
+
+          const nextAccounts = existingCash
+            ? updatedAccounts
+            : [
+                ...updatedAccounts,
+                {
+                  id: cashAccId,
+                  userId: uid,
+                  name: 'Cash on Hand',
+                  type: 'cash' as const,
+                  institution: 'Physical Cash',
+                  balance: safeAmt,
+                  accountNumberLast4: '',
+                  isSample: false,
+                },
+              ];
+
+          const createdTx: Transaction = {
+            id: txId,
+            userId: uid,
+            type: 'payment',
+            amount: safeAmt,
+            category: 'Cash Withdrawal',
+            merchant: clampStr(`Withdraw to ${cashLabel}`, FIELD_LIMITS.merchant),
+            platform: 'In-Store',
+            paymentMethod: fromAcc.type === 'ewallet' ? 'ewallet' : 'bank',
+            sourceId: fromAcc.id,
+            sourceLabel: clampStr(fromAcc.name, 60),
+            dateISO: cleanDateISO,
+            notes: cleanNotes,
+            isForSomeoneElse: false,
+            borrowerName: '',
+            borrowerSettled: false,
+            cutoffCycle: 'none',
+            isBilled: false,
+            isSample: false,
+          };
+
+          return {
+            ...prev,
+            accounts: nextAccounts,
+            transactions: [createdTx, ...prev.transactions].sort((a, b) =>
+              b.dateISO.localeCompare(a.dateISO)
+            ),
+          };
+        });
+        return;
+      }
+
+      try {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'users', uid, 'accounts', fromAcc.id), {
+          balance: clampNum(fromAcc.balance - safeAmt, -100000000, 1000000000),
+          updatedAt: serverTimestamp(),
+        });
+
+        if (existingCash) {
+          batch.update(doc(db, 'users', uid, 'accounts', existingCash.id), {
+            balance: clampNum(existingCash.balance + safeAmt, -100000000, 1000000000),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(doc(db, 'users', uid, 'accounts', cashAccId), {
+            userId: uid,
+            name: 'Cash on Hand',
+            type: 'cash',
+            institution: 'Physical Cash',
+            balance: safeAmt,
+            accountNumberLast4: '',
+            isSample: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        batch.set(doc(db, 'users', uid, 'transactions', txId), {
+          userId: uid,
+          type: 'payment',
+          amount: safeAmt,
+          category: 'Cash Withdrawal',
+          merchant: clampStr(`Withdraw to ${cashLabel}`, FIELD_LIMITS.merchant),
+          platform: 'In-Store',
+          paymentMethod: fromAcc.type === 'ewallet' ? 'ewallet' : 'bank',
+          sourceId: fromAcc.id,
+          sourceLabel: clampStr(fromAcc.name, 60),
+          dateISO: cleanDateISO,
+          notes: cleanNotes,
+          isForSomeoneElse: false,
+          borrowerName: '',
+          borrowerSettled: false,
+          cutoffCycle: 'none',
+          isBilled: false,
+          isSample: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${uid}/accounts/${fromAcc.id}`);
+      }
+    },
+    [accounts, isCloud, uid, updateGuestState]
+  );
+
+  const depositMoney = useCallback<FinanceContextValue['depositMoney']>(
+    async ({ destinationType, toAccountId, amount, sourceOfMoney, notes, dateISO }) => {
+      const safeAmt = clampNum(amount, 0.01);
+      if (!Number.isFinite(amount) || amount <= 0) return;
+
+      const matchedAcc =
+        (toAccountId ? accounts.find((a) => a.id === toAccountId) : undefined) ||
+        accounts.find((a) => a.type === destinationType);
+
+      if (!matchedAcc && destinationType !== 'cash') return;
+
+      const targetId = matchedAcc ? matchedAcc.id : generateId('acc');
+      const targetLabel = matchedAcc ? matchedAcc.name : 'Cash on Hand';
+      const cleanSource = clampStr(sourceOfMoney, FIELD_LIMITS.merchant) || 'Deposit';
+      const cleanDateISO = clampStr(dateISO, 25) || getNowDateTimeLocal();
+      const cleanNotes = clampStr(
+        notes?.trim() ? notes : `Deposited from ${cleanSource} to ${targetLabel}`,
+        FIELD_LIMITS.notes
+      );
+      const txId = generateId('tx');
+
+      if (!isCloud) {
+        updateGuestState((prev) => {
+          const nextAccounts = matchedAcc
+            ? prev.accounts.map((a) =>
+                a.id === matchedAcc.id
+                  ? { ...a, balance: clampNum(a.balance + safeAmt, -100000000, 1000000000) }
+                  : a
+              )
+            : [
+                ...prev.accounts,
+                {
+                  id: targetId,
+                  userId: uid,
+                  name: 'Cash on Hand',
+                  type: 'cash' as const,
+                  institution: 'Physical Cash',
+                  balance: safeAmt,
+                  accountNumberLast4: '',
+                  isSample: false,
+                },
+              ];
+
+          const createdTx: Transaction = {
+            id: txId,
+            userId: uid,
+            type: 'income',
+            amount: safeAmt,
+            category: 'Deposit',
+            merchant: cleanSource,
+            platform: 'In-Store',
+            paymentMethod: destinationType,
+            sourceId: targetId,
+            sourceLabel: clampStr(targetLabel, 60),
+            dateISO: cleanDateISO,
+            notes: cleanNotes,
+            isForSomeoneElse: false,
+            borrowerName: '',
+            borrowerSettled: false,
+            cutoffCycle: 'none',
+            isBilled: false,
+            isSample: false,
+          };
+
+          return {
+            ...prev,
+            accounts: nextAccounts,
+            transactions: [createdTx, ...prev.transactions].sort((a, b) =>
+              b.dateISO.localeCompare(a.dateISO)
+            ),
+          };
+        });
+        return;
+      }
+
+      try {
+        const batch = writeBatch(db);
+        if (matchedAcc) {
+          batch.update(doc(db, 'users', uid, 'accounts', matchedAcc.id), {
+            balance: clampNum(matchedAcc.balance + safeAmt, -100000000, 1000000000),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(doc(db, 'users', uid, 'accounts', targetId), {
+            userId: uid,
+            name: 'Cash on Hand',
+            type: 'cash',
+            institution: 'Physical Cash',
+            balance: safeAmt,
+            accountNumberLast4: '',
+            isSample: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        batch.set(doc(db, 'users', uid, 'transactions', txId), {
+          userId: uid,
+          type: 'income',
+          amount: safeAmt,
+          category: 'Deposit',
+          merchant: cleanSource,
+          platform: 'In-Store',
+          paymentMethod: destinationType,
+          sourceId: targetId,
+          sourceLabel: clampStr(targetLabel, 60),
+          dateISO: cleanDateISO,
+          notes: cleanNotes,
+          isForSomeoneElse: false,
+          borrowerName: '',
+          borrowerSettled: false,
+          cutoffCycle: 'none',
+          isBilled: false,
+          isSample: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${uid}/accounts/${targetId}`);
+      }
+    },
+    [accounts, isCloud, uid, updateGuestState]
+  );
+
   // Credit Cards
   const saveCreditCard = useCallback<FinanceContextValue['saveCreditCard']>(
     async (data, existingId) => {
@@ -1022,50 +1407,61 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const payCreditCardStatement = useCallback<FinanceContextValue['payCreditCardStatement']>(
-    async (cardId, amount, fromAccountId) => {
+    async (cardId, amount, fromAccountId, targetStatementMonth) => {
       const card = creditCards.find((c) => c.id === cardId);
-      const account = accounts.find((a) => a.id === fromAccountId);
-      if (!card || amount <= 0) return;
-      const curMonth = getCurrentMonthKey();
-      const prevPaid = card.lastStatementPaidMonth === curMonth ? card.statementPaidAmount : 0;
-      const nextPaid = clampNum(prevPaid + amount);
+      const account = fromAccountId ? accounts.find((a) => a.id === fromAccountId) : undefined;
+      if (!card || amount < 0) return;
+      const statementMonth = clampStr(targetStatementMonth, 7) || getCurrentMonthKey();
+      const prevPaid = card.lastStatementPaidMonth === statementMonth ? card.statementPaidAmount : 0;
+      const safeAmt = clampNum(amount);
+      const nextPaid = clampNum(prevPaid + safeAmt);
       const txId = generateId('tx');
       const nowISO = `${getTodayISO()}T12:00`;
+      const sourceLabel = account?.name || 'Marked Paid (External)';
 
       if (!isCloud) {
         updateGuestState((prev) => ({
           ...prev,
           creditCards: prev.creditCards.map((c) =>
             c.id === cardId
-              ? { ...c, statementPaidAmount: nextPaid, lastStatementPaidMonth: curMonth }
+              ? { ...c, statementPaidAmount: nextPaid, lastStatementPaidMonth: statementMonth }
               : c
           ),
-          accounts: prev.accounts.map((a) =>
-            a.id === fromAccountId ? { ...a, balance: clampNum(a.balance - amount, -100000000, 1000000000) } : a
-          ),
-          transactions: [
-            {
-              id: txId,
-              userId: uid,
-              type: 'payment',
-              amount: clampNum(amount, 0.01),
-              category: 'Credit Card Payment',
-              merchant: `${card.bankName} ${card.cardName}`,
-              platform: 'In-Store',
-              paymentMethod: account?.type === 'ewallet' ? 'ewallet' : account?.type === 'cash' ? 'cash' : 'bank',
-              sourceId: fromAccountId,
-              sourceLabel: account?.name || 'Account',
-              dateISO: nowISO,
-              notes: `Card statement payment from ${account?.name || 'account'}`,
-              isForSomeoneElse: false,
-              borrowerName: '',
-              borrowerSettled: false,
-              cutoffCycle: card.cutoffAssignment,
-              isBilled: true,
-              isSample: false,
-            },
-            ...prev.transactions,
-          ],
+          accounts:
+            account && safeAmt > 0
+              ? prev.accounts.map((a) =>
+                  a.id === account.id
+                    ? { ...a, balance: clampNum(a.balance - safeAmt, -100000000, 1000000000) }
+                    : a
+                )
+              : prev.accounts,
+          transactions:
+            safeAmt >= 0.01
+              ? [
+                  {
+                    id: txId,
+                    userId: uid,
+                    type: 'payment',
+                    amount: safeAmt,
+                    category: 'Credit Card Payment',
+                    merchant: `${card.bankName} ${card.cardName}`,
+                    platform: 'In-Store',
+                    paymentMethod:
+                      account?.type === 'ewallet' ? 'ewallet' : account?.type === 'cash' ? 'cash' : 'bank',
+                    sourceId: account?.id || '',
+                    sourceLabel,
+                    dateISO: nowISO,
+                    notes: `Card statement payment (${statementMonth} SOA) from ${sourceLabel}`,
+                    isForSomeoneElse: false,
+                    borrowerName: '',
+                    borrowerSettled: false,
+                    cutoffCycle: card.cutoffAssignment,
+                    isBilled: true,
+                    isSample: false,
+                  },
+                  ...prev.transactions,
+                ]
+              : prev.transactions,
         }));
         return;
       }
@@ -1074,36 +1470,39 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const batch = writeBatch(db);
         batch.update(doc(db, 'users', uid, 'creditCards', cardId), {
           statementPaidAmount: nextPaid,
-          lastStatementPaidMonth: curMonth,
+          lastStatementPaidMonth: statementMonth,
           updatedAt: serverTimestamp(),
         });
-        if (account) {
-          batch.update(doc(db, 'users', uid, 'accounts', fromAccountId), {
-            balance: clampNum(account.balance - amount, -100000000, 1000000000),
+        if (account && safeAmt > 0) {
+          batch.update(doc(db, 'users', uid, 'accounts', account.id), {
+            balance: clampNum(account.balance - safeAmt, -100000000, 1000000000),
             updatedAt: serverTimestamp(),
           });
         }
-        batch.set(doc(db, 'users', uid, 'transactions', txId), {
-          userId: uid,
-          type: 'payment',
-          amount: clampNum(amount, 0.01),
-          category: 'Credit Card Payment',
-          merchant: clampStr(`${card.bankName} ${card.cardName}`, FIELD_LIMITS.merchant),
-          platform: 'In-Store',
-          paymentMethod: account?.type === 'ewallet' ? 'ewallet' : account?.type === 'cash' ? 'cash' : 'bank',
-          sourceId: fromAccountId,
-          sourceLabel: clampStr(account?.name || 'Account', 60),
-          dateISO: nowISO,
-          notes: clampStr(`Card statement payment from ${account?.name || 'account'}`, FIELD_LIMITS.notes),
-          isForSomeoneElse: false,
-          borrowerName: '',
-          borrowerSettled: false,
-          cutoffCycle: card.cutoffAssignment,
-          isBilled: true,
-          isSample: false,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        if (safeAmt >= 0.01) {
+          batch.set(doc(db, 'users', uid, 'transactions', txId), {
+            userId: uid,
+            type: 'payment',
+            amount: safeAmt,
+            category: 'Credit Card Payment',
+            merchant: clampStr(`${card.bankName} ${card.cardName}`, FIELD_LIMITS.merchant),
+            platform: 'In-Store',
+            paymentMethod:
+              account?.type === 'ewallet' ? 'ewallet' : account?.type === 'cash' ? 'cash' : 'bank',
+            sourceId: account?.id || '',
+            sourceLabel: clampStr(sourceLabel, 60),
+            dateISO: nowISO,
+            notes: clampStr(`Card statement payment (${statementMonth} SOA) from ${sourceLabel}`, FIELD_LIMITS.notes),
+            isForSomeoneElse: false,
+            borrowerName: '',
+            borrowerSettled: false,
+            cutoffCycle: card.cutoffAssignment,
+            isBilled: true,
+            isSample: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
         await batch.commit();
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `users/${uid}/creditCards/${cardId}`);
@@ -1137,13 +1536,283 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [installments, isCloud, uid, updateGuestState]
   );
 
-  // Installments
-  const saveInstallment = useCallback<FinanceContextValue['saveInstallment']>(
+  // Online Shop Billing (SPayLater / LazPayLater / TikTok PayLater / Custom Shop SOA)
+  const saveShopBillingAccount = useCallback<FinanceContextValue['saveShopBillingAccount']>(
     async (data, existingId) => {
+      const cleanPlatform = clampStr(data.platformName, FIELD_LIMITS.platform) || 'Shop';
+      const preset = getDefaultShopBillingPreset(cleanPlatform);
+      const clean = {
+        platformName: cleanPlatform,
+        hasSoaDue: Boolean(data.hasSoaDue),
+        billingLabel: clampStr(data.billingLabel, FIELD_LIMITS.platform) || preset.billingLabel,
+        totalLimit: clampNum(data.totalLimit),
+        soaDay: Math.min(31, Math.max(1, Math.round(data.soaDay))),
+        dueDay: Math.min(31, Math.max(1, Math.round(data.dueDay))),
+        cutoffAssignment: data.cutoffAssignment,
+        accentColor: clampStr(data.accentColor || preset.accentColor, 20) || preset.accentColor,
+      };
+      const existing = existingId
+        ? shopAccounts.find((s) => s.id === existingId)
+        : shopAccounts.find((s) => s.platformName.trim().toLowerCase() === cleanPlatform.toLowerCase());
+      const id = existing?.id || existingId || generateId('shop');
+      const resultObj: ShopBillingAccount = {
+        id,
+        userId: uid,
+        ...clean,
+        statementPaidAmount: existing?.statementPaidAmount ?? 0,
+        lastStatementPaidMonth: existing?.lastStatementPaidMonth ?? '',
+        isSample: existing?.isSample ?? false,
+      };
+
+      if (!isCloud) {
+        updateGuestState((prev) => {
+          const existsInPrev = prev.shopAccounts.some((s) => s.id === id);
+          return {
+            ...prev,
+            shopAccounts: existsInPrev
+              ? prev.shopAccounts.map((s) => (s.id === id ? { ...s, ...clean } : s))
+              : [...prev.shopAccounts, resultObj],
+          };
+        });
+        return resultObj;
+      }
+
+      const path = `users/${uid}/shopAccounts/${id}`;
+      try {
+        if (existing) {
+          await updateDoc(doc(db, 'users', uid, 'shopAccounts', id), {
+            ...clean,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(doc(db, 'users', uid, 'shopAccounts', id), {
+            userId: uid,
+            ...clean,
+            statementPaidAmount: 0,
+            lastStatementPaidMonth: '',
+            isSample: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        handleFirestoreError(err, existing ? OperationType.UPDATE : OperationType.CREATE, path);
+      }
+      return resultObj;
+    },
+    [shopAccounts, isCloud, uid, updateGuestState]
+  );
+
+  const ensureShopBillingAccount = useCallback<FinanceContextValue['ensureShopBillingAccount']>(
+    async (platformName, billingLabelOverride) => {
+      const cleanPlatform = clampStr(platformName, FIELD_LIMITS.platform) || 'Shop';
+      const existing = shopAccounts.find(
+        (s) => s.platformName.trim().toLowerCase() === cleanPlatform.toLowerCase()
+      );
+      if (existing) {
+        if (!existing.hasSoaDue) {
+          return saveShopBillingAccount(
+            {
+              platformName: existing.platformName,
+              hasSoaDue: true,
+              billingLabel: billingLabelOverride || existing.billingLabel,
+              totalLimit: existing.totalLimit,
+              soaDay: existing.soaDay,
+              dueDay: existing.dueDay,
+              cutoffAssignment: existing.cutoffAssignment,
+              accentColor: existing.accentColor,
+              isSample: existing.isSample,
+            },
+            existing.id
+          );
+        }
+        return existing;
+      }
+      const preset = getDefaultShopBillingPreset(cleanPlatform);
+      return saveShopBillingAccount({
+        platformName: cleanPlatform,
+        hasSoaDue: true,
+        billingLabel: billingLabelOverride || preset.billingLabel,
+        totalLimit: preset.totalLimit,
+        soaDay: preset.soaDay,
+        dueDay: preset.dueDay,
+        cutoffAssignment: preset.cutoffAssignment,
+        accentColor: preset.accentColor,
+        isSample: false,
+      });
+    },
+    [shopAccounts, saveShopBillingAccount]
+  );
+
+  const updateShopCutoff = useCallback<FinanceContextValue['updateShopCutoff']>(
+    async (shopId, cutoff) => {
+      if (!isCloud) {
+        updateGuestState((prev) => ({
+          ...prev,
+          shopAccounts: prev.shopAccounts.map((s) =>
+            s.id === shopId ? { ...s, cutoffAssignment: cutoff } : s
+          ),
+        }));
+        return;
+      }
+      try {
+        await updateDoc(doc(db, 'users', uid, 'shopAccounts', shopId), {
+          cutoffAssignment: cutoff,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/shopAccounts/${shopId}`);
+      }
+    },
+    [isCloud, uid, updateGuestState]
+  );
+
+  const payShopStatement = useCallback<FinanceContextValue['payShopStatement']>(
+    async (shopId, amount, fromAccountId, targetStatementMonth) => {
+      const shop = shopAccounts.find((s) => s.id === shopId);
+      const account = fromAccountId ? accounts.find((a) => a.id === fromAccountId) : undefined;
+      if (!shop || amount < 0) return;
+      const statementMonth = clampStr(targetStatementMonth, 7) || getCurrentMonthKey();
+      const prevPaid = shop.lastStatementPaidMonth === statementMonth ? shop.statementPaidAmount : 0;
+      const safeAmt = clampNum(amount);
+      const nextPaid = clampNum(prevPaid + safeAmt);
+      const txId = generateId('tx');
+      const nowISO = `${getTodayISO()}T12:00`;
+      const sourceLabel = account?.name || 'Marked Paid (External)';
+
+      if (!isCloud) {
+        updateGuestState((prev) => ({
+          ...prev,
+          shopAccounts: prev.shopAccounts.map((s) =>
+            s.id === shopId
+              ? { ...s, statementPaidAmount: nextPaid, lastStatementPaidMonth: statementMonth }
+              : s
+          ),
+          accounts:
+            account && safeAmt > 0
+              ? prev.accounts.map((a) =>
+                  a.id === account.id
+                    ? { ...a, balance: clampNum(a.balance - safeAmt, -100000000, 1000000000) }
+                    : a
+                )
+              : prev.accounts,
+          transactions:
+            safeAmt >= 0.01
+              ? [
+                  {
+                    id: txId,
+                    userId: uid,
+                    type: 'payment',
+                    amount: safeAmt,
+                    category: 'Shop PayLater Payment',
+                    merchant: clampStr(`${shop.platformName} (${shop.billingLabel})`, FIELD_LIMITS.merchant),
+                    platform: shop.platformName,
+                    paymentMethod:
+                      account?.type === 'ewallet' ? 'ewallet' : account?.type === 'cash' ? 'cash' : 'bank',
+                    sourceId: account?.id || '',
+                    sourceLabel,
+                    dateISO: nowISO,
+                    notes: clampStr(`Shop PayLater payment (${statementMonth} SOA) from ${sourceLabel}`, FIELD_LIMITS.notes),
+                    isForSomeoneElse: false,
+                    borrowerName: '',
+                    borrowerSettled: false,
+                    cutoffCycle: shop.cutoffAssignment,
+                    isBilled: true,
+                    isSample: false,
+                  },
+                  ...prev.transactions,
+                ]
+              : prev.transactions,
+        }));
+        return;
+      }
+
+      try {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'users', uid, 'shopAccounts', shopId), {
+          statementPaidAmount: nextPaid,
+          lastStatementPaidMonth: statementMonth,
+          updatedAt: serverTimestamp(),
+        });
+        if (account && safeAmt > 0) {
+          batch.update(doc(db, 'users', uid, 'accounts', account.id), {
+            balance: clampNum(account.balance - safeAmt, -100000000, 1000000000),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        if (safeAmt >= 0.01) {
+          batch.set(doc(db, 'users', uid, 'transactions', txId), {
+            userId: uid,
+            type: 'payment',
+            amount: safeAmt,
+            category: 'Shop PayLater Payment',
+            merchant: clampStr(`${shop.platformName} (${shop.billingLabel})`, FIELD_LIMITS.merchant),
+            platform: clampStr(shop.platformName, FIELD_LIMITS.platform),
+            paymentMethod:
+              account?.type === 'ewallet' ? 'ewallet' : account?.type === 'cash' ? 'cash' : 'bank',
+            sourceId: account?.id || '',
+            sourceLabel: clampStr(sourceLabel, 60),
+            dateISO: nowISO,
+            notes: clampStr(`Shop PayLater payment (${statementMonth} SOA) from ${sourceLabel}`, FIELD_LIMITS.notes),
+            isForSomeoneElse: false,
+            borrowerName: '',
+            borrowerSettled: false,
+            cutoffCycle: shop.cutoffAssignment,
+            isBilled: true,
+            isSample: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${uid}/shopAccounts/${shopId}`);
+      }
+    },
+    [shopAccounts, accounts, isCloud, uid, updateGuestState]
+  );
+
+  const deleteShopBillingAccount = useCallback<FinanceContextValue['deleteShopBillingAccount']>(
+    async (id) => {
+      const linkedInstallments = installments.filter((i) => i.cardId === id);
+      if (!isCloud) {
+        updateGuestState((prev) => ({
+          ...prev,
+          shopAccounts: prev.shopAccounts.filter((s) => s.id !== id),
+          installments: prev.installments.filter((i) => i.cardId !== id),
+        }));
+        return;
+      }
+      try {
+        const batch = writeBatch(db);
+        for (const inst of linkedInstallments) {
+          batch.delete(doc(db, 'users', uid, 'installments', inst.id));
+        }
+        batch.delete(doc(db, 'users', uid, 'shopAccounts', id));
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `users/${uid}/shopAccounts/${id}`);
+      }
+    },
+    [installments, isCloud, uid, updateGuestState]
+  );
+
+  // Installments (Purchases & Credit Cash Advances up to 60 months)
+  const saveInstallment = useCallback<FinanceContextValue['saveInstallment']>(
+    async (data, existingId, options) => {
       const totalTerms = Math.min(60, Math.max(1, Math.round(data.totalTerms)));
       const paidTerms = Math.min(totalTerms, Math.max(0, Math.round(data.paidTerms)));
+      const installmentKind: InstallmentKind =
+        data.installmentKind === 'cash_advance' ? 'cash_advance' : 'purchase';
+      const billingSourceType: BillingSourceType =
+        data.billingSourceType === 'shop' ? 'shop' : 'card';
+      const depositAccountId =
+        installmentKind === 'cash_advance'
+          ? clampStr(options?.depositAccountId ?? data.depositAccountId, 128)
+          : '';
       const clean = {
         cardId: data.cardId,
+        billingSourceType,
         itemName: clampStr(data.itemName, FIELD_LIMITS.itemName) || 'Installment Item',
         merchant: clampStr(data.merchant, 60) || 'Merchant',
         totalAmount: clampNum(data.totalAmount),
@@ -1155,12 +1824,31 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         borrowerName: data.isBorrowed ? clampStr(data.borrowerName, FIELD_LIMITS.borrowerName) : '',
         borrowerPaidCurrentMonth: Boolean(data.borrowerPaidCurrentMonth),
         cutoffOverride: data.cutoffOverride,
+        installmentKind,
+        depositAccountId,
       };
+      const shouldDeposit =
+        !existingId &&
+        installmentKind === 'cash_advance' &&
+        Boolean(options?.addCashAdvanceDeposit) &&
+        Boolean(depositAccountId);
+      const depositAcc = shouldDeposit ? accounts.find((a) => a.id === depositAccountId) : undefined;
+      const depositAmt = clampNum(options?.depositAmount ?? clean.totalAmount);
+
       if (!isCloud) {
         updateGuestState((prev) => {
+          const nextAccounts =
+            depositAcc && depositAmt > 0
+              ? prev.accounts.map((a) =>
+                  a.id === depositAcc.id
+                    ? { ...a, balance: clampNum(a.balance + depositAmt, -100000000, 1000000000) }
+                    : a
+                )
+              : prev.accounts;
           if (existingId) {
             return {
               ...prev,
+              accounts: nextAccounts,
               installments: prev.installments.map((i) => (i.id === existingId ? { ...i, ...clean } : i)),
             };
           }
@@ -1170,7 +1858,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             ...clean,
             isSample: false,
           };
-          return { ...prev, installments: [...prev.installments, created] };
+          return { ...prev, accounts: nextAccounts, installments: [...prev.installments, created] };
         });
         return;
       }
@@ -1182,6 +1870,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             borrowerName: clean.borrowerName,
             borrowerPaidCurrentMonth: clean.borrowerPaidCurrentMonth,
             cutoffOverride: clean.cutoffOverride,
+            installmentKind: clean.installmentKind,
+            depositAccountId: clean.depositAccountId,
             itemName: clean.itemName,
             merchant: clean.merchant,
             startDate: clean.startDate,
@@ -1192,19 +1882,27 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             updatedAt: serverTimestamp(),
           });
         } else {
-          await setDoc(doc(db, 'users', uid, 'installments', id), {
+          const batch = writeBatch(db);
+          batch.set(doc(db, 'users', uid, 'installments', id), {
             userId: uid,
             ...clean,
             isSample: false,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+          if (depositAcc && depositAmt > 0) {
+            batch.update(doc(db, 'users', uid, 'accounts', depositAcc.id), {
+              balance: clampNum(depositAcc.balance + depositAmt, -100000000, 1000000000),
+              updatedAt: serverTimestamp(),
+            });
+          }
+          await batch.commit();
         }
       } catch (err) {
         handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, `users/${uid}/installments/${id}`);
       }
     },
-    [isCloud, uid, updateGuestState]
+    [accounts, isCloud, uid, updateGuestState]
   );
 
   const advanceInstallmentTerm = useCallback<FinanceContextValue['advanceInstallmentTerm']>(
@@ -1403,6 +2101,203 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [accounts, isCloud, uid, updateGuestState]
   );
 
+  const recordSplitExpense = useCallback<FinanceContextValue['recordSplitExpense']>(
+    async ({ baseData, split }) => {
+      const totalAmount = clampNum(split.totalAmount, 0.01);
+      const isCard =
+        baseData.paymentMethod === 'credit_card' ||
+        baseData.paymentMethod === 'spaylater' ||
+        baseData.paymentMethod === 'lazpaylater' ||
+        baseData.paymentMethod === 'shop_paylater';
+      const targetAccount = !isCard ? accounts.find((a) => a.id === baseData.sourceId) : undefined;
+      const cleanDateISO = clampStr(baseData.dateISO, 25) || getNowDateTimeLocal();
+      const baseMerchant = clampStr(baseData.merchant, FIELD_LIMITS.merchant) || 'Split Expense';
+      const baseCategory = clampStr(baseData.category, FIELD_LIMITS.category) || 'Food & Dining';
+      const basePlatform = clampStr(baseData.platform, FIELD_LIMITS.platform) || 'In-Store';
+      const baseSourceId = clampStr(baseData.sourceId, 128);
+      const baseSourceLabel = clampStr(baseData.sourceLabel, 60);
+
+      const othersParticipants = split.participants.filter((p) => !p.isMe && p.amount >= 0.01);
+      const myShareAmt = clampNum(split.myShare, 0);
+
+      const txPayloads: Array<Omit<Transaction, 'userId' | 'createdAt' | 'updatedAt'>> = [];
+      const pautangPayloads: Array<Omit<Pautang, 'userId' | 'createdAt' | 'updatedAt'>> = [];
+
+      if (isCard) {
+        // Card split: record my share (if > 0) + each other share as card_charge so card due = total and collectibles = others' share
+        if (myShareAmt >= 0.01) {
+          txPayloads.push({
+            id: generateId('tx'),
+            type: 'card_charge',
+            amount: myShareAmt,
+            category: baseCategory,
+            merchant: clampStr(`${baseMerchant} (My Share)`, FIELD_LIMITS.merchant),
+            platform: basePlatform,
+            paymentMethod: baseData.paymentMethod,
+            sourceId: baseSourceId,
+            sourceLabel: baseSourceLabel,
+            dateISO: cleanDateISO,
+            notes: clampStr(
+              `Split ${split.splitCount} ways (Total ₱${totalAmount.toFixed(2)})${baseData.notes ? ` · ${baseData.notes}` : ''}`,
+              FIELD_LIMITS.notes
+            ),
+            isForSomeoneElse: false,
+            borrowerName: '',
+            borrowerSettled: false,
+            cutoffCycle: baseData.cutoffCycle,
+            isBilled: false,
+            isSample: false,
+          });
+        }
+        for (const p of othersParticipants) {
+          const share = clampNum(p.amount, 0.01);
+          const cleanName = clampStr(p.name, FIELD_LIMITS.borrowerName) || 'Split Friend';
+          txPayloads.push({
+            id: generateId('tx'),
+            type: 'card_charge',
+            amount: share,
+            category: baseCategory,
+            merchant: clampStr(`${baseMerchant} (Split · ${cleanName})`, FIELD_LIMITS.merchant),
+            platform: basePlatform,
+            paymentMethod: baseData.paymentMethod,
+            sourceId: baseSourceId,
+            sourceLabel: baseSourceLabel,
+            dateISO: cleanDateISO,
+            notes: clampStr(
+              `Split share of ₱${totalAmount.toFixed(2)}${baseData.notes ? ` · ${baseData.notes}` : ''}`,
+              FIELD_LIMITS.notes
+            ),
+            isForSomeoneElse: true,
+            borrowerName: cleanName,
+            borrowerSettled: false,
+            cutoffCycle: baseData.cutoffCycle,
+            isBilled: false,
+            isSample: false,
+          });
+        }
+      } else {
+        // Cash/E-Wallet/Bank split: full amount left the wallet once; create Pautang receivables for others' shares
+        const splitSummaryNote = `Split ${split.splitCount} ways · My share ₱${myShareAmt.toFixed(2)} · To collect ₱${clampNum(split.othersShare, 0).toFixed(2)}${baseData.notes ? ` · ${baseData.notes}` : ''}`;
+        txPayloads.push({
+          id: generateId('tx'),
+          type: 'expense',
+          amount: totalAmount,
+          category: baseCategory,
+          merchant: baseMerchant,
+          platform: basePlatform,
+          paymentMethod: baseData.paymentMethod,
+          sourceId: baseSourceId,
+          sourceLabel: baseSourceLabel,
+          dateISO: cleanDateISO,
+          notes: clampStr(splitSummaryNote, FIELD_LIMITS.notes),
+          isForSomeoneElse: false,
+          borrowerName: '',
+          borrowerSettled: false,
+          cutoffCycle: baseData.cutoffCycle,
+          isBilled: false,
+          isSample: false,
+        });
+
+        if (split.trackInReceivables) {
+          for (const p of othersParticipants) {
+            const share = clampNum(p.amount, 0.01);
+            const cleanName = clampStr(p.name, FIELD_LIMITS.borrowerName) || 'Split Friend';
+            pautangPayloads.push({
+              id: generateId('pau'),
+              borrowerName: cleanName,
+              amountLent: share,
+              amountPaid: 0,
+              dateLent: cleanDateISO.slice(0, 10) || getTodayISO(),
+              plannedPaymentDate: cleanDateISO.slice(0, 10) || getTodayISO(),
+              sourceAccountId: baseSourceId,
+              sourceLabel: baseSourceLabel,
+              notes: clampStr(`Split bill: ${baseMerchant} (Total ₱${totalAmount.toFixed(2)})`, FIELD_LIMITS.notes),
+              status: 'unpaid',
+              isSample: false,
+            });
+          }
+        }
+      }
+
+      if (!isCloud) {
+        updateGuestState((prev) => ({
+          ...prev,
+          accounts:
+            targetAccount && !isCard
+              ? prev.accounts.map((a) =>
+                  a.id === targetAccount.id
+                    ? { ...a, balance: clampNum(a.balance - totalAmount, -100000000, 1000000000) }
+                    : a
+                )
+              : prev.accounts,
+          transactions: [
+            ...txPayloads.map((t) => ({ ...t, userId: uid })),
+            ...prev.transactions,
+          ].sort((a, b) => b.dateISO.localeCompare(a.dateISO)),
+          pautang: [
+            ...pautangPayloads.map((p) => ({ ...p, userId: uid })),
+            ...prev.pautang,
+          ],
+        }));
+        return;
+      }
+
+      try {
+        const batch = writeBatch(db);
+        if (targetAccount && !isCard) {
+          batch.update(doc(db, 'users', uid, 'accounts', targetAccount.id), {
+            balance: clampNum(targetAccount.balance - totalAmount, -100000000, 1000000000),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        for (const t of txPayloads) {
+          batch.set(doc(db, 'users', uid, 'transactions', t.id), {
+            userId: uid,
+            type: t.type,
+            amount: t.amount,
+            category: t.category,
+            merchant: t.merchant,
+            platform: t.platform,
+            paymentMethod: t.paymentMethod,
+            sourceId: t.sourceId,
+            sourceLabel: t.sourceLabel,
+            dateISO: t.dateISO,
+            notes: t.notes,
+            isForSomeoneElse: t.isForSomeoneElse,
+            borrowerName: t.borrowerName,
+            borrowerSettled: t.borrowerSettled,
+            cutoffCycle: t.cutoffCycle,
+            isBilled: t.isBilled,
+            isSample: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        for (const p of pautangPayloads) {
+          batch.set(doc(db, 'users', uid, 'pautang', p.id), {
+            userId: uid,
+            borrowerName: p.borrowerName,
+            amountLent: p.amountLent,
+            amountPaid: p.amountPaid,
+            dateLent: p.dateLent,
+            plannedPaymentDate: p.plannedPaymentDate,
+            sourceAccountId: p.sourceAccountId,
+            sourceLabel: p.sourceLabel,
+            notes: p.notes,
+            status: p.status,
+            isSample: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${uid}/transactions`);
+      }
+    },
+    [accounts, isCloud, uid, updateGuestState]
+  );
+
   const toggleTransactionBorrowerSettled = useCallback<FinanceContextValue['toggleTransactionBorrowerSettled']>(
     async (txId) => {
       const target = transactions.find((t) => t.id === txId);
@@ -1450,6 +2345,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Recurring Bills
   const saveRecurringBill = useCallback<FinanceContextValue['saveRecurringBill']>(
     async (data, existingId) => {
+      const paymentMethodType: BillPaymentMethodType =
+        data.paymentMethodType === 'credit_card' ? 'credit_card' : 'account';
       const clean = {
         name: clampStr(data.name, FIELD_LIMITS.billName) || 'Recurring Bill',
         category: data.category,
@@ -1457,7 +2354,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         dueDay: Math.min(31, Math.max(1, Math.round(data.dueDay))),
         cutoffCycle: data.cutoffCycle,
         lastPaidMonth: clampStr(data.lastPaidMonth, 7),
+        lastPaidDate: clampStr(data.lastPaidDate, 10),
         defaultAccountId: clampStr(data.defaultAccountId, 128),
+        paymentMethodType,
+        defaultCardId: paymentMethodType === 'credit_card' ? clampStr(data.defaultCardId, 128) : '',
         notes: clampStr(data.notes, FIELD_LIMITS.billNotes),
         isActive: Boolean(data.isActive),
       };
@@ -1491,6 +2391,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             dueDay: clean.dueDay,
             cutoffCycle: clean.cutoffCycle,
             defaultAccountId: clean.defaultAccountId,
+            paymentMethodType: clean.paymentMethodType,
+            defaultCardId: clean.defaultCardId,
             notes: clean.notes,
             isActive: clean.isActive,
             updatedAt: serverTimestamp(),
@@ -1512,56 +2414,137 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const markBillPaid = useCallback<FinanceContextValue['markBillPaid']>(
-    async (billId, accountId, finalAmount) => {
+    async (billId, sourceId, finalAmount, options) => {
       const bill = recurringBills.find((b) => b.id === billId);
-      const account = accounts.find((a) => a.id === accountId);
       if (!bill) return;
+
+      const methodType: BillPaymentMethodType =
+        options?.paymentMethodType || bill.paymentMethodType || 'account';
+      const account = methodType === 'account' ? accounts.find((a) => a.id === sourceId) : undefined;
+      const card =
+        methodType === 'credit_card'
+          ? creditCards.find((c) => c.id === sourceId) ||
+            creditCards.find((c) => c.id === bill.defaultCardId)
+          : undefined;
+
       const effectiveAmount = clampNum(
         typeof finalAmount === 'number' && Number.isFinite(finalAmount) ? finalAmount : bill.amount
       );
-      const curMonth = getCurrentMonthKey();
+      const paidForMonth =
+        clampStr(options?.paidForMonth, 7) || getCurrentMonthKey();
+      const paidDateISO =
+        clampStr(options?.paidDateISO, 10) || getTodayISO();
       const txId = generateId('tx');
-      const nowISO = `${getTodayISO()}T10:00`;
+      const nowISO = `${paidDateISO}T10:00`;
+
+      const split = options?.splitBill;
+      const hasSplit =
+        Boolean(split) &&
+        Boolean(split?.payerName?.trim()) &&
+        (split?.theirShareAmount ?? 0) > 0 &&
+        effectiveAmount > 0;
+      const splitShare = hasSplit
+        ? clampNum(Math.min(effectiveAmount, split!.theirShareAmount), 0.01)
+        : 0;
+      const splitPayer = hasSplit ? clampStr(split!.payerName, FIELD_LIMITS.borrowerName) : '';
+      const shouldAddSplitPautang = hasSplit && Boolean(split!.alsoCreatePautang) && splitShare > 0;
+      const pautangId = generateId('pau');
+
+      const resolvedSourceId =
+        methodType === 'credit_card' ? card?.id || sourceId : account?.id || sourceId;
+      const resolvedSourceLabel =
+        methodType === 'credit_card'
+          ? card
+            ? `${card.bankName} ${card.cardName}`
+            : 'Credit Card'
+          : account?.name || 'Account';
+      const resolvedPaymentMethod: PaymentMethod =
+        methodType === 'credit_card'
+          ? 'credit_card'
+          : account?.type === 'ewallet'
+            ? 'ewallet'
+            : account?.type === 'cash'
+              ? 'cash'
+              : 'bank';
+      const resolvedTxType: TransactionType =
+        methodType === 'credit_card' ? 'card_charge' : 'expense';
+      const resolvedCutoff: CutoffCycle =
+        methodType === 'credit_card' && card ? card.cutoffAssignment : bill.cutoffCycle;
+
+      const advanceText =
+        paidDateISO.slice(0, 7) === paidForMonth && Number(paidDateISO.slice(8, 10)) < bill.dueDay
+          ? ` (paid early on ${paidDateISO}, due ${bill.dueDay}th)`
+          : paidDateISO.slice(0, 7) !== paidForMonth
+            ? ` (advance payment on ${paidDateISO})`
+            : '';
+      const splitNote = hasSplit
+        ? ` · Split with ${splitPayer} (share ₱${splitShare.toFixed(2)})`
+        : '';
+      const txNotes = clampStr(
+        `Bill for ${paidForMonth}${advanceText} · ${resolvedCutoff} cutoff${splitNote}`,
+        FIELD_LIMITS.notes
+      );
 
       if (!isCloud) {
         updateGuestState((prev) => ({
           ...prev,
           recurringBills: prev.recurringBills.map((b) =>
-            b.id === billId ? { ...b, amount: effectiveAmount, lastPaidMonth: curMonth } : b
+            b.id === billId
+              ? { ...b, amount: effectiveAmount, lastPaidMonth: paidForMonth, lastPaidDate: paidDateISO }
+              : b
           ),
-          accounts: account
-            ? prev.accounts.map((a) =>
-                a.id === accountId
-                  ? { ...a, balance: clampNum(a.balance - effectiveAmount, -100000000, 1000000000) }
-                  : a
-              )
-            : prev.accounts,
+          accounts:
+            methodType === 'account' && account && effectiveAmount > 0
+              ? prev.accounts.map((a) =>
+                  a.id === account.id
+                    ? { ...a, balance: clampNum(a.balance - effectiveAmount, -100000000, 1000000000) }
+                    : a
+                )
+              : prev.accounts,
+          pautang: shouldAddSplitPautang
+            ? [
+                {
+                  id: pautangId,
+                  userId: uid,
+                  borrowerName: splitPayer,
+                  amountLent: splitShare,
+                  amountPaid: 0,
+                  dateLent: paidDateISO,
+                  plannedPaymentDate: paidDateISO,
+                  sourceAccountId: resolvedSourceId,
+                  sourceLabel: resolvedSourceLabel,
+                  notes: clampStr(`Split bill: ${bill.name} (${paidForMonth})`, FIELD_LIMITS.notes),
+                  status: 'unpaid' as PautangStatus,
+                  isSample: false,
+                },
+                ...prev.pautang,
+              ]
+            : prev.pautang,
           transactions:
             effectiveAmount > 0
               ? [
                   {
                     id: txId,
                     userId: uid,
-                    type: 'expense',
+                    type: resolvedTxType,
                     amount: effectiveAmount,
                     category: bill.category === 'government' ? 'Government' : 'Bills & Utilities',
                     merchant: bill.name,
                     platform: 'In-Store',
-                    paymentMethod:
-                      account?.type === 'ewallet' ? 'ewallet' : account?.type === 'cash' ? 'cash' : 'bank',
-                    sourceId: accountId,
-                    sourceLabel: account?.name || 'Account',
+                    paymentMethod: resolvedPaymentMethod,
+                    sourceId: resolvedSourceId,
+                    sourceLabel: resolvedSourceLabel,
                     dateISO: nowISO,
-                    notes: `Paid recurring bill (${bill.cutoffCycle} cutoff)`,
+                    notes: txNotes,
                     isForSomeoneElse: false,
-                    borrowerName: '',
+                    borrowerName: splitPayer,
                     borrowerSettled: false,
-                    cutoffCycle: bill.cutoffCycle,
+                    cutoffCycle: resolvedCutoff,
                     isBilled: false,
                     isSample: false,
                   },
                   ...prev.transactions,
-                ]
+                ].sort((a, b) => b.dateISO.localeCompare(a.dateISO))
               : prev.transactions,
         }));
         return;
@@ -1571,33 +2554,50 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const batch = writeBatch(db);
         batch.update(doc(db, 'users', uid, 'recurringBills', billId), {
           amount: effectiveAmount,
-          lastPaidMonth: curMonth,
+          lastPaidMonth: paidForMonth,
+          lastPaidDate: paidDateISO,
           updatedAt: serverTimestamp(),
         });
-        if (account && effectiveAmount > 0) {
-          batch.update(doc(db, 'users', uid, 'accounts', accountId), {
+        if (methodType === 'account' && account && effectiveAmount > 0) {
+          batch.update(doc(db, 'users', uid, 'accounts', account.id), {
             balance: clampNum(account.balance - effectiveAmount, -100000000, 1000000000),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        if (shouldAddSplitPautang) {
+          batch.set(doc(db, 'users', uid, 'pautang', pautangId), {
+            userId: uid,
+            borrowerName: splitPayer,
+            amountLent: splitShare,
+            amountPaid: 0,
+            dateLent: paidDateISO,
+            plannedPaymentDate: paidDateISO,
+            sourceAccountId: resolvedSourceId,
+            sourceLabel: clampStr(resolvedSourceLabel, 60),
+            notes: clampStr(`Split bill: ${bill.name} (${paidForMonth})`, FIELD_LIMITS.notes),
+            status: 'unpaid',
+            isSample: false,
+            createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
         }
         if (effectiveAmount > 0) {
           batch.set(doc(db, 'users', uid, 'transactions', txId), {
             userId: uid,
-            type: 'expense',
+            type: methodType === 'credit_card' ? 'card_charge' : 'expense',
             amount: effectiveAmount,
             category: bill.category === 'government' ? 'Government' : 'Bills & Utilities',
             merchant: clampStr(bill.name, FIELD_LIMITS.merchant),
             platform: 'In-Store',
-            paymentMethod:
-              account?.type === 'ewallet' ? 'ewallet' : account?.type === 'cash' ? 'cash' : 'bank',
-            sourceId: accountId,
-            sourceLabel: clampStr(account?.name || 'Account', 60),
+            paymentMethod: resolvedPaymentMethod,
+            sourceId: resolvedSourceId,
+            sourceLabel: clampStr(resolvedSourceLabel, 60),
             dateISO: nowISO,
-            notes: clampStr(`Paid recurring bill (${bill.cutoffCycle} cutoff)`, FIELD_LIMITS.notes),
+            notes: txNotes,
             isForSomeoneElse: false,
-            borrowerName: '',
+            borrowerName: splitPayer,
             borrowerSettled: false,
-            cutoffCycle: bill.cutoffCycle,
+            cutoffCycle: resolvedCutoff,
             isBilled: false,
             isSample: false,
             createdAt: serverTimestamp(),
@@ -1609,7 +2609,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         handleFirestoreError(err, OperationType.WRITE, `users/${uid}/recurringBills/${billId}`);
       }
     },
-    [recurringBills, accounts, isCloud, uid, updateGuestState]
+    [recurringBills, accounts, creditCards, isCloud, uid, updateGuestState]
   );
 
   const deleteRecurringBill = useCallback<FinanceContextValue['deleteRecurringBill']>(
@@ -1942,6 +2942,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         workspace: { ...prev.workspace, hasSampleData: false },
         accounts: prev.accounts.filter((a) => !a.isSample),
         creditCards: prev.creditCards.filter((c) => !c.isSample),
+        shopAccounts: prev.shopAccounts.filter((s) => !s.isSample),
         installments: prev.installments.filter((i) => !i.isSample),
         transactions: prev.transactions.filter((t) => !t.isSample),
         recurringBills: prev.recurringBills.filter((b) => !b.isSample),
@@ -1955,6 +2956,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const batch = writeBatch(db);
       accounts.filter((a) => a.isSample).forEach((a) => batch.delete(doc(db, 'users', uid, 'accounts', a.id)));
       creditCards.filter((c) => c.isSample).forEach((c) => batch.delete(doc(db, 'users', uid, 'creditCards', c.id)));
+      shopAccounts.filter((s) => s.isSample).forEach((s) => batch.delete(doc(db, 'users', uid, 'shopAccounts', s.id)));
       installments.filter((i) => i.isSample).forEach((i) => batch.delete(doc(db, 'users', uid, 'installments', i.id)));
       transactions.filter((t) => t.isSample).forEach((t) => batch.delete(doc(db, 'users', uid, 'transactions', t.id)));
       recurringBills.filter((b) => b.isSample).forEach((b) => batch.delete(doc(db, 'users', uid, 'recurringBills', b.id)));
@@ -1965,7 +2967,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
     }
-  }, [isCloud, uid, accounts, creditCards, installments, transactions, recurringBills, pautang, borrowedDebts, updateGuestState]);
+  }, [isCloud, uid, accounts, creditCards, shopAccounts, installments, transactions, recurringBills, pautang, borrowedDebts, updateGuestState]);
 
   const loadSampleData = useCallback(async () => {
     const sample = buildSampleDataset();
@@ -1979,6 +2981,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         creditCards: [
           ...prev.creditCards.filter((c) => !c.isSample),
           ...sample.creditCards.map((c) => ({ ...c, userId: uid })),
+        ],
+        shopAccounts: [
+          ...prev.shopAccounts.filter((s) => !s.isSample),
+          ...sample.shopAccounts.map((s) => ({ ...s, userId: uid })),
         ],
         installments: [
           ...prev.installments.filter((i) => !i.isSample),
@@ -2023,6 +3029,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       workspace,
       accounts,
       creditCards,
+      shopAccounts,
       installments,
       transactions,
       recurringBills,
@@ -2042,15 +3049,23 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       removeCustomPlatform,
       saveAccount,
       deleteAccount,
+      withdrawToCashOnHand,
+      depositMoney,
       saveCreditCard,
       updateCardCutoff,
       payCreditCardStatement,
       deleteCreditCard,
+      saveShopBillingAccount,
+      ensureShopBillingAccount,
+      updateShopCutoff,
+      payShopStatement,
+      deleteShopBillingAccount,
       saveInstallment,
       advanceInstallmentTerm,
       toggleInstallmentBorrowerPaid,
       deleteInstallment,
       addTransaction,
+      recordSplitExpense,
       toggleTransactionBorrowerSettled,
       deleteTransaction,
       saveRecurringBill,
@@ -2073,6 +3088,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       workspace,
       accounts,
       creditCards,
+      shopAccounts,
       installments,
       transactions,
       recurringBills,
@@ -2092,15 +3108,23 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       removeCustomPlatform,
       saveAccount,
       deleteAccount,
+      withdrawToCashOnHand,
+      depositMoney,
       saveCreditCard,
       updateCardCutoff,
       payCreditCardStatement,
       deleteCreditCard,
+      saveShopBillingAccount,
+      ensureShopBillingAccount,
+      updateShopCutoff,
+      payShopStatement,
+      deleteShopBillingAccount,
       saveInstallment,
       advanceInstallmentTerm,
       toggleInstallmentBorrowerPaid,
       deleteInstallment,
       addTransaction,
+      recordSplitExpense,
       toggleTransactionBorrowerSettled,
       deleteTransaction,
       saveRecurringBill,

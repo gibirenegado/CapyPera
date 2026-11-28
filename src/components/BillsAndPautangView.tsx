@@ -2,11 +2,13 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  CreditCard as CardIcon,
   HandCoins,
   Landmark,
   Pencil,
   Plus,
   Receipt,
+  Split,
   Trash2,
   X,
 } from 'lucide-react';
@@ -14,13 +16,16 @@ import { useFinance } from '../context/FinanceContext';
 import {
   computeBorrowedDebtTotals,
   computePautangTotals,
+  formatMonthLabel,
   formatPHP,
   getCurrentMonthKey,
   getTodayISO,
+  shiftMonthKey,
 } from '../lib/financeMath';
 import {
   FIELD_LIMITS,
   type BillCategory,
+  type BillPaymentMethodType,
   type BorrowedDebt,
   type CutoffCycle,
   type Pautang,
@@ -30,6 +35,7 @@ import {
 export const BillsAndPautangView: React.FC = () => {
   const {
     accounts,
+    creditCards,
     recurringBills,
     pautang,
     borrowedDebts,
@@ -54,13 +60,23 @@ export const BillsAndPautangView: React.FC = () => {
   const [billAmount, setBillAmount] = useState('');
   const [billDueDay, setBillDueDay] = useState('15');
   const [billCutoff, setBillCutoff] = useState<CutoffCycle>('15th');
+  const [billPaymentMethodType, setBillPaymentMethodType] = useState<BillPaymentMethodType>('account');
   const [billDefaultAcc, setBillDefaultAcc] = useState(() => accounts[0]?.id || '');
+  const [billDefaultCardId, setBillDefaultCardId] = useState(() => creditCards[0]?.id || '');
   const [billNotes, setBillNotes] = useState('');
 
   // Mark bill paid modal
   const [payingBill, setPayingBill] = useState<RecurringBill | null>(null);
+  const [payMethodType, setPayMethodType] = useState<BillPaymentMethodType>('account');
   const [payAccountId, setPayAccountId] = useState(() => accounts[0]?.id || '');
+  const [payCardId, setPayCardId] = useState(() => creditCards[0]?.id || '');
   const [payingFinalAmount, setPayingFinalAmount] = useState('');
+  const [paidForMonth, setPaidForMonth] = useState(() => getCurrentMonthKey());
+  const [paidDateISO, setPaidDateISO] = useState(() => getTodayISO());
+  const [isSplitBill, setIsSplitBill] = useState(false);
+  const [splitPayerName, setSplitPayerName] = useState('');
+  const [splitShareAmount, setSplitShareAmount] = useState('');
+  const [splitAlsoCreatePautang, setSplitAlsoCreatePautang] = useState(true);
 
   // Quick update final monthly bill modal
   const [updatingAmountBill, setUpdatingAmountBill] = useState<RecurringBill | null>(null);
@@ -112,7 +128,9 @@ export const BillsAndPautangView: React.FC = () => {
       setBillAmount(String(bill.amount));
       setBillDueDay(String(bill.dueDay));
       setBillCutoff(bill.cutoffCycle);
+      setBillPaymentMethodType(bill.paymentMethodType === 'credit_card' ? 'credit_card' : 'account');
       setBillDefaultAcc(bill.defaultAccountId || accounts[0]?.id || '');
+      setBillDefaultCardId(bill.defaultCardId || creditCards[0]?.id || '');
       setBillNotes(bill.notes);
     } else {
       setEditingBill(null);
@@ -121,23 +139,46 @@ export const BillsAndPautangView: React.FC = () => {
       setBillAmount('');
       setBillDueDay('15');
       setBillCutoff('15th');
+      setBillPaymentMethodType('account');
       setBillDefaultAcc(accounts[0]?.id || '');
+      setBillDefaultCardId(creditCards[0]?.id || '');
       setBillNotes('');
     }
     setShowBillModal(true);
   };
 
+  const openPayBillModal = (bill: RecurringBill, targetMonth = curMonth) => {
+    setPayingBill(bill);
+    setPayingFinalAmount(String(bill.amount));
+    const method: BillPaymentMethodType =
+      bill.paymentMethodType === 'credit_card' && creditCards.length > 0 ? 'credit_card' : 'account';
+    setPayMethodType(method);
+    setPayAccountId(bill.defaultAccountId || accounts[0]?.id || '');
+    setPayCardId(bill.defaultCardId || creditCards[0]?.id || '');
+    setPaidForMonth(targetMonth);
+    setPaidDateISO(getTodayISO());
+    setIsSplitBill(false);
+    setSplitPayerName('');
+    setSplitShareAmount('');
+    setSplitAlsoCreatePautang(true);
+  };
+
   const handleSaveBill = async (e: React.FormEvent) => {
     e.preventDefault();
+    const useCard = billPaymentMethodType === 'credit_card' && creditCards.length > 0;
+    const selectedCard = useCard ? creditCards.find((c) => c.id === billDefaultCardId) || creditCards[0] : undefined;
     await saveRecurringBill(
       {
         name: billName,
         category: billCategory,
         amount: parseFloat(billAmount) || 0,
         dueDay: parseInt(billDueDay, 10) || 15,
-        cutoffCycle: billCutoff,
+        cutoffCycle: useCard && selectedCard ? selectedCard.cutoffAssignment : billCutoff,
         lastPaidMonth: editingBill?.lastPaidMonth || '',
+        lastPaidDate: editingBill?.lastPaidDate || '',
         defaultAccountId: billDefaultAcc,
+        paymentMethodType: useCard ? 'credit_card' : 'account',
+        defaultCardId: selectedCard?.id || '',
         notes: billNotes,
         isActive: true,
         isSample: false,
@@ -291,13 +332,35 @@ export const BillsAndPautangView: React.FC = () => {
             ) : (
               <div className="divide-y divide-[var(--capy-border)]">
                 {utilityBills.map((bill) => {
-                  const isPaid = bill.lastPaidMonth === curMonth;
+                  const isPaid = bill.lastPaidMonth >= curMonth && Boolean(bill.lastPaidMonth);
+                  const linkedCard =
+                    bill.paymentMethodType === 'credit_card'
+                      ? creditCards.find((c) => c.id === bill.defaultCardId)
+                      : undefined;
+                  const paidEarly =
+                    isPaid &&
+                    bill.lastPaidDate &&
+                    bill.lastPaidDate.startsWith(bill.lastPaidMonth) &&
+                    Number(bill.lastPaidDate.slice(8, 10)) < bill.dueDay;
                   return (
                     <div key={bill.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold truncate">{bill.name}</p>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-sm font-semibold truncate">{bill.name}</p>
+                          {linkedCard && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] text-[10px] font-semibold">
+                              <CardIcon className="w-3 h-3" />
+                              {linkedCard.bankName} {linkedCard.cardName}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-[var(--capy-text-muted)] font-mono-num">
-                          Due {bill.dueDay}th · {bill.cutoffCycle} Cutoff · {isPaid ? 'Paid this month' : 'Unpaid'}
+                          Due {bill.dueDay}th · {bill.cutoffCycle} Cutoff ·{' '}
+                          {isPaid
+                            ? `Paid for ${formatMonthLabel(bill.lastPaidMonth)}${
+                                bill.lastPaidDate ? ` on ${bill.lastPaidDate}` : ''
+                              }${paidEarly ? ' (Advance)' : ''}`
+                            : 'Unpaid'}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -315,20 +378,17 @@ export const BillsAndPautangView: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          disabled={isPaid}
-                          onClick={() => {
-                            setPayingBill(bill);
-                            setPayingFinalAmount(String(bill.amount));
-                            setPayAccountId(bill.defaultAccountId || accounts[0]?.id || '');
-                          }}
+                          onClick={() =>
+                            openPayBillModal(bill, isPaid ? shiftMonthKey(bill.lastPaidMonth, 1) : curMonth)
+                          }
                           className={`min-h-[34px] inline-flex items-center gap-1 px-3 rounded-xl text-xs font-semibold border transition-colors ${
                             isPaid
-                              ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'
+                              ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:opacity-90'
                               : 'border-[var(--capy-border)] hover:bg-[var(--capy-surface-muted)]'
                           }`}
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>{isPaid ? 'Paid' : 'Mark Paid'}</span>
+                          <span>{isPaid ? 'Paid · Pay Advance' : 'Mark Paid'}</span>
                         </button>
                         <button
                           type="button"
@@ -372,13 +432,35 @@ export const BillsAndPautangView: React.FC = () => {
             ) : (
               <div className="divide-y divide-[var(--capy-border)]">
                 {govContributions.map((bill) => {
-                  const isPaid = bill.lastPaidMonth === curMonth;
+                  const isPaid = bill.lastPaidMonth >= curMonth && Boolean(bill.lastPaidMonth);
+                  const linkedCard =
+                    bill.paymentMethodType === 'credit_card'
+                      ? creditCards.find((c) => c.id === bill.defaultCardId)
+                      : undefined;
+                  const paidEarly =
+                    isPaid &&
+                    bill.lastPaidDate &&
+                    bill.lastPaidDate.startsWith(bill.lastPaidMonth) &&
+                    Number(bill.lastPaidDate.slice(8, 10)) < bill.dueDay;
                   return (
                     <div key={bill.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-sm font-semibold truncate">{bill.name}</p>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-sm font-semibold truncate">{bill.name}</p>
+                          {linkedCard && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] text-[10px] font-semibold">
+                              <CardIcon className="w-3 h-3" />
+                              {linkedCard.bankName} {linkedCard.cardName}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-[var(--capy-text-muted)] font-mono-num">
-                          Due {bill.dueDay}th · {bill.cutoffCycle} Cutoff · {isPaid ? 'Paid this month' : 'Unpaid'}
+                          Due {bill.dueDay}th · {bill.cutoffCycle} Cutoff ·{' '}
+                          {isPaid
+                            ? `Paid for ${formatMonthLabel(bill.lastPaidMonth)}${
+                                bill.lastPaidDate ? ` on ${bill.lastPaidDate}` : ''
+                              }${paidEarly ? ' (Advance)' : ''}`
+                            : 'Unpaid'}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -396,20 +478,17 @@ export const BillsAndPautangView: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          disabled={isPaid}
-                          onClick={() => {
-                            setPayingBill(bill);
-                            setPayingFinalAmount(String(bill.amount));
-                            setPayAccountId(bill.defaultAccountId || accounts[0]?.id || '');
-                          }}
+                          onClick={() =>
+                            openPayBillModal(bill, isPaid ? shiftMonthKey(bill.lastPaidMonth, 1) : curMonth)
+                          }
                           className={`min-h-[34px] inline-flex items-center gap-1 px-3 rounded-xl text-xs font-semibold border transition-colors ${
                             isPaid
-                              ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'
+                              ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:opacity-90'
                               : 'border-[var(--capy-border)] hover:bg-[var(--capy-surface-muted)]'
                           }`}
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>{isPaid ? 'Paid' : 'Mark Paid'}</span>
+                          <span>{isPaid ? 'Paid · Pay Advance' : 'Mark Paid'}</span>
                         </button>
                         <button
                           type="button"
@@ -643,8 +722,8 @@ export const BillsAndPautangView: React.FC = () => {
 
       {/* Add/Edit Bill Modal */}
       {showBillModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4">
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4 overflow-y-auto">
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4 my-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">{editingBill ? 'Edit Recurring Bill' : 'Add Recurring Bill'}</h3>
               <button type="button" onClick={() => setShowBillModal(false)} className="p-2 rounded-xl">
@@ -710,27 +789,94 @@ export const BillsAndPautangView: React.FC = () => {
                   <select
                     value={billCutoff}
                     onChange={(e) => setBillCutoff(e.target.value as CutoffCycle)}
-                    className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
+                    disabled={billPaymentMethodType === 'credit_card' && creditCards.length > 0}
+                    className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm disabled:opacity-60"
                   >
                     <option value="15th">15th Cutoff</option>
                     <option value="30th">30th Cutoff</option>
                   </select>
                 </div>
               </div>
+
               <div>
-                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Default Payment Account</label>
-                <select
-                  value={billDefaultAcc}
-                  onChange={(e) => setBillDefaultAcc(e.target.value)}
-                  className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
-                >
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
+                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1.5">
+                  Payment Method
+                </label>
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--capy-surface-muted)]">
+                  <button
+                    type="button"
+                    onClick={() => setBillPaymentMethodType('account')}
+                    className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
+                      billPaymentMethodType === 'account'
+                        ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
+                        : 'text-[var(--capy-text-muted)]'
+                    }`}
+                  >
+                    Wallet / Bank
+                  </button>
+                  <button
+                    type="button"
+                    disabled={creditCards.length === 0}
+                    onClick={() => {
+                      setBillPaymentMethodType('credit_card');
+                      const selectedCard = creditCards.find((c) => c.id === billDefaultCardId) || creditCards[0];
+                      if (selectedCard) {
+                        setBillDefaultCardId(selectedCard.id);
+                        setBillCutoff(selectedCard.cutoffAssignment);
+                      }
+                    }}
+                    className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors disabled:opacity-45 ${
+                      billPaymentMethodType === 'credit_card'
+                        ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
+                        : 'text-[var(--capy-text-muted)]'
+                    }`}
+                  >
+                    Credit Card
+                  </button>
+                </div>
               </div>
+
+              {billPaymentMethodType === 'credit_card' && creditCards.length > 0 ? (
+                <div>
+                  <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                    Default Credit Card
+                  </label>
+                  <select
+                    value={billDefaultCardId}
+                    onChange={(e) => {
+                      setBillDefaultCardId(e.target.value);
+                      const c = creditCards.find((x) => x.id === e.target.value);
+                      if (c) setBillCutoff(c.cutoffAssignment);
+                    }}
+                    className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
+                  >
+                    {creditCards.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.bankName} {c.cardName} (•• {c.last4 || '0000'}) · {c.cutoffAssignment} Cutoff
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-[var(--capy-text-muted)] mt-1">
+                    Automatically reflects in this card’s monthly bill and follows its {billCutoff} cutoff schedule.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Default Payment Account</label>
+                  <select
+                    value={billDefaultAcc}
+                    onChange={(e) => setBillDefaultAcc(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
+                  >
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Notes</label>
                 <input
@@ -787,7 +933,10 @@ export const BillsAndPautangView: React.FC = () => {
                     dueDay: updatingAmountBill.dueDay,
                     cutoffCycle: updatingAmountBill.cutoffCycle,
                     lastPaidMonth: updatingAmountBill.lastPaidMonth,
+                    lastPaidDate: updatingAmountBill.lastPaidDate || '',
                     defaultAccountId: updatingAmountBill.defaultAccountId,
+                    paymentMethodType: updatingAmountBill.paymentMethodType || 'account',
+                    defaultCardId: updatingAmountBill.defaultCardId || '',
                     notes: updatingAmountBill.notes,
                     isActive: updatingAmountBill.isActive,
                     isSample: updatingAmountBill.isSample,
@@ -834,71 +983,254 @@ export const BillsAndPautangView: React.FC = () => {
 
       {/* Mark Bill Paid Modal */}
       {payingBill && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4">
-          <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4 overflow-y-auto">
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4 my-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Pay {payingBill.name}</h3>
               <button type="button" onClick={() => setPayingBill(null)} className="p-2 rounded-xl">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
-                Final Bill Amount for This Month (₱)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                required
-                value={payingFinalAmount}
-                onChange={(e) => setPayingFinalAmount(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-base font-bold font-mono-num"
-              />
-              <p className="text-[11px] text-[var(--capy-text-muted)] mt-1">
-                Adjust if this month’s actual bill differs from {formatPHP(payingBill.amount)}.
-              </p>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
-                Deduct From Account
-              </label>
-              <select
-                value={payAccountId}
-                onChange={(e) => setPayAccountId(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
-              >
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} ({formatPHP(a.balance)})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setPayingBill(null)}
-                className="flex-1 min-h-[44px] rounded-xl border border-[var(--capy-border)] text-sm font-medium"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const finalAmt = parseFloat(payingFinalAmount);
-                  await markBillPaid(
-                    payingBill.id,
-                    payAccountId,
-                    Number.isFinite(finalAmt) && finalAmt >= 0 ? finalAmt : undefined
-                  );
-                  setPayingBill(null);
-                }}
-                className="flex-1 min-h-[44px] rounded-xl bg-[var(--capy-accent)] text-white text-sm font-semibold"
-              >
-                Confirm Paid
-              </button>
-            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const parsedFinal = parseFloat(payingFinalAmount);
+                const effectiveAmt = Number.isFinite(parsedFinal) && parsedFinal >= 0 ? parsedFinal : payingBill.amount;
+                const parsedTheirShare = parseFloat(splitShareAmount) || 0;
+                if (isSplitBill && (!splitPayerName.trim() || parsedTheirShare <= 0 || parsedTheirShare > effectiveAmt)) {
+                  return;
+                }
+                const sourceId = payMethodType === 'credit_card' ? payCardId : payAccountId;
+                await markBillPaid(payingBill.id, sourceId, effectiveAmt, {
+                  paymentMethodType: payMethodType,
+                  paidForMonth,
+                  paidDateISO,
+                  splitBill: isSplitBill
+                    ? {
+                        payerName: splitPayerName.trim(),
+                        theirShareAmount: parsedTheirShare,
+                        alsoCreatePautang: splitAlsoCreatePautang,
+                      }
+                    : undefined,
+                });
+                setPayingBill(null);
+              }}
+              className="space-y-3.5"
+            >
+              <div>
+                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                  Total Bill Amount Paid (₱)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  required
+                  value={payingFinalAmount}
+                  onChange={(e) => setPayingFinalAmount(e.target.value)}
+                  className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-base font-bold font-mono-num"
+                />
+                <p className="text-[11px] text-[var(--capy-text-muted)] mt-1">
+                  Adjust if this month’s actual bill differs from {formatPHP(payingBill.amount)}.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                    Bill Month Covered
+                  </label>
+                  <input
+                    type="month"
+                    required
+                    value={paidForMonth}
+                    onChange={(e) => setPaidForMonth(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-xs font-mono-num"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                    Payment Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={paidDateISO}
+                    onChange={(e) => setPaidDateISO(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-xs font-mono-num"
+                  />
+                </div>
+              </div>
+
+              {paidDateISO.startsWith(paidForMonth) &&
+                Number(paidDateISO.slice(8, 10)) < payingBill.dueDay && (
+                  <p className="text-[11px] rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 px-3 py-2 text-emerald-800 dark:text-emerald-300">
+                    Advance payment for {formatMonthLabel(paidForMonth)} — only this payment on {paidDateISO} is recorded, and the {payingBill.dueDay}th bill will show as Paid.
+                  </p>
+                )}
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1.5">
+                  Pay With
+                </label>
+                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--capy-surface-muted)] mb-2">
+                  <button
+                    type="button"
+                    onClick={() => setPayMethodType('account')}
+                    className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors ${
+                      payMethodType === 'account'
+                        ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
+                        : 'text-[var(--capy-text-muted)]'
+                    }`}
+                  >
+                    Wallet / Bank
+                  </button>
+                  <button
+                    type="button"
+                    disabled={creditCards.length === 0}
+                    onClick={() => setPayMethodType('credit_card')}
+                    className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors disabled:opacity-45 ${
+                      payMethodType === 'credit_card'
+                        ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
+                        : 'text-[var(--capy-text-muted)]'
+                    }`}
+                  >
+                    Credit Card
+                  </button>
+                </div>
+
+                {payMethodType === 'credit_card' && creditCards.length > 0 ? (
+                  <select
+                    value={payCardId}
+                    onChange={(e) => setPayCardId(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
+                  >
+                    {creditCards.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.bankName} {c.cardName} (•• {c.last4 || '0000'})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    value={payAccountId}
+                    onChange={(e) => setPayAccountId(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
+                  >
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({formatPHP(a.balance)})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              {/* Split Bill Option */}
+              <div className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] p-3.5 space-y-2.5">
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="inline-flex items-center gap-2 text-xs font-semibold">
+                    <Split className="w-3.5 h-3.5 text-[var(--capy-accent)]" />
+                    Split bill (another person will pay me)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={isSplitBill}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setIsSplitBill(next);
+                      if (next && !splitShareAmount) {
+                        const tot = parseFloat(payingFinalAmount) || 0;
+                        if (tot > 0) setSplitShareAmount((tot / 2).toFixed(2));
+                      }
+                    }}
+                    className="w-4 h-4 accent-[var(--capy-accent)]"
+                  />
+                </label>
+
+                {isSplitBill && (
+                  <div className="space-y-2.5 pt-2 border-t border-[var(--capy-border)]">
+                    <div>
+                      <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                        Person Paying You Back
+                      </label>
+                      <input
+                        type="text"
+                        required={isSplitBill}
+                        maxLength={FIELD_LIMITS.borrowerName}
+                        value={splitPayerName}
+                        onChange={(e) => setSplitPayerName(e.target.value)}
+                        placeholder="e.g. Roommate / Partner / Sibling"
+                        className="w-full min-h-[40px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-medium text-[var(--capy-text-muted)]">
+                          Their Share (₱)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const tot = parseFloat(payingFinalAmount) || 0;
+                            setSplitShareAmount((tot / 2).toFixed(2));
+                          }}
+                          className="text-[11px] font-semibold text-[var(--capy-accent)] hover:underline"
+                        >
+                          50 / 50 Split
+                        </button>
+                      </div>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        max={payingFinalAmount || undefined}
+                        required={isSplitBill}
+                        value={splitShareAmount}
+                        onChange={(e) => setSplitShareAmount(e.target.value)}
+                        className="w-full min-h-[40px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 text-sm font-mono-num"
+                      />
+                      <p className="text-[11px] text-[var(--capy-text-muted)] mt-1 font-mono-num">
+                        Your net share:{' '}
+                        <strong>
+                          {formatPHP(
+                            Math.max(
+                              0,
+                              (parseFloat(payingFinalAmount) || 0) - (parseFloat(splitShareAmount) || 0)
+                            )
+                          )}
+                        </strong>
+                      </p>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-[var(--capy-text-muted)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={splitAlsoCreatePautang}
+                        onChange={(e) => setSplitAlsoCreatePautang(e.target.checked)}
+                        className="w-4 h-4 accent-[var(--capy-accent)]"
+                      />
+                      <span>Track their share in Pautang receivables</span>
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPayingBill(null)}
+                  className="flex-1 min-h-[44px] rounded-xl border border-[var(--capy-border)] text-sm font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 min-h-[44px] rounded-xl bg-[var(--capy-accent)] text-white text-sm font-semibold"
+                >
+                  Confirm Paid
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
