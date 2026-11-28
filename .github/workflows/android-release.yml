@@ -60,7 +60,14 @@ jobs:
       - name: Print APK signing SHA-1 for Firebase Google Sign-In
         run: |
           echo "Copy the SHA1 value below into Firebase Console -> Project Settings -> Your Apps -> Android (com.capypera.app):"
-          keytool -printcert -jarfile release-apk/*.apk || true
+          if [ -f "$HOME/.android/debug.keystore" ]; then
+            keytool -list -v -keystore "$HOME/.android/debug.keystore" -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
+          fi
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_DIR/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs release-apk/*.apk || true
+          fi
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
