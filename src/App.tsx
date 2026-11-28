@@ -257,8 +257,8 @@ const CapyPeraShell: React.FC = () => {
         <Plus className="w-6 h-6" />
       </button>
 
-      {/* Mobile Persistent Bottom Navigation Bar (compact 60px) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-15 pb-safe border-t border-[var(--capy-border)] bg-[var(--capy-surface)]/95 backdrop-blur-md grid grid-cols-5 items-center">
+      {/* Mobile Persistent Bottom Navigation Bar */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 h-16 pb-safe border-t border-[var(--capy-border)] bg-[var(--capy-surface)] shadow-xl grid grid-cols-5 items-center">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -267,12 +267,12 @@ const CapyPeraShell: React.FC = () => {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                active ? 'text-[var(--capy-accent)]' : 'text-[var(--capy-text-muted)]'
+              className={`h-full flex flex-col items-center justify-center gap-1 transition-colors px-1 ${
+                active ? 'text-[var(--capy-accent)] font-bold' : 'text-[var(--capy-text-muted)] font-medium'
               }`}
             >
-              <Icon className="w-5 h-5" />
-              <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
+              <Icon className="w-5 h-5 shrink-0" />
+              <span className="text-[10px] tracking-tight truncate max-w-full">
                 {item.shortLabel}
               </span>
             </button>
