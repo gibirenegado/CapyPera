@@ -26,8 +26,14 @@ npm run android:sync
 
 Then click **Run** or **Build** again in Android Studio (or run `npm run android:open`).
 
-## 5. Firebase Authentication Notes on Android
-- **Email & Password Sign-In** and **Local Preview Mode** work directly inside the Android WebView out of the box.
-- **Google Sign-In inside WebView**: Standard `signInWithPopup` is blocked inside embedded Android WebViews by Google security policy. To support Google Sign-In on Android, either:
-  1. Package the hosted app URL (`https://ais-pre-3eyzn66xprfnwovlxnc7dd-1007576332155.asia-southeast1.run.app`) as a **Trusted Web Activity (TWA)** using Bubblewrap (`npx @bubblewrap/cli init --manifest https://.../manifest.webmanifest`), or
-  2. Add a Capacitor native Google Sign-In plugin and register your Android debug/release **SHA-1 fingerprint** in Firebase Console.
+## 5. Native One-Tap "Continue with Google" Setup on Android
+CapyPera includes native **One-Tap Continue with Google** (Android Credential Manager via `@capgo/capacitor-social-login`) wired to Firebase Authentication.
+
+To let Google One-Tap work on your installed APK, register the Android app and signing **SHA-1** once in Firebase Console:
+1. Open **Firebase Console** (`tactile-truck-k4cnq`) → **Project Settings** → **Your Apps** → **Add app** → **Android**.
+2. Enter Android package name: **`com.capypera.app`**
+3. Add your **SHA-1 signing certificate fingerprint**:
+   - **If building via GitHub Actions**: Open the finished **Build & Release Android APK** run log and copy the `SHA1:` printed under **Print APK signing SHA-1 for Firebase Google Sign-In**.
+   - **If building locally in Android Studio**: Run `./gradlew signingReport` inside `/android` and copy the `SHA1` under `Variant: debug` (and `release` if signing a release APK).
+4. In **Google Cloud Console → APIs & Services → OAuth consent screen**, make sure the app is either **Published** or your Gmail accounts are listed under **Test users**.
+5. **Email & Password Sign-In** and **Local Preview Mode** also work out of the box without any SHA-1 setup.

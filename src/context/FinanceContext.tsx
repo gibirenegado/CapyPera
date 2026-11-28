@@ -1,9 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { SocialLogin } from '@capgo/capacitor-social-login';
 import {
   createUserWithEmailAndPassword,
+  GoogleAuthProvider,
   onAuthStateChanged,
   reload,
   sendEmailVerification,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -26,6 +30,7 @@ import {
 import {
   auth,
   db,
+  firebaseWebClientId,
   googleProvider,
   handleFirestoreError,
   OperationType,
@@ -56,6 +61,24 @@ import {
 
 const GUEST_STORAGE_KEY = 'capypera_guest_workspace_v1';
 const THEME_CACHE_KEY = 'capypera_theme_cache_v1';
+
+let socialLoginInitPromise: Promise<void> | null = null;
+
+async function ensureNativeGoogleInit(): Promise<void> {
+  if (!socialLoginInitPromise) {
+    socialLoginInitPromise = SocialLogin.initialize({
+      google: {
+        webClientId: firebaseWebClientId,
+        mode: 'online',
+        skipAuthOnlyAuthorizationAfterSignIn: true,
+      },
+    }).catch((err) => {
+      socialLoginInitPromise = null;
+      throw err;
+    });
+  }
+  return socialLoginInitPromise;
+}
 
 interface GuestSnapshot {
   workspace: UserWorkspace;
@@ -625,9 +648,43 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
     try {
+      if (Capacitor.isNativePlatform()) {
+        await ensureNativeGoogleInit();
+        const res = await SocialLogin.login({
+          provider: 'google',
+          options: {
+            style: 'bottom',
+            filterByAuthorizedAccounts: false,
+          },
+        });
+        const idToken = res.result && 'idToken' in res.result ? res.result.idToken : null;
+        if (!idToken) {
+          throw new Error('Google One-Tap did not return an ID token. Please try again.');
+        }
+        const credential = GoogleAuthProvider.credential(idToken);
+        await signInWithCredential(auth, credential);
+        return;
+      }
+
       await signInWithPopup(auth, googleProvider);
     } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
       const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
+
+      if (code === 'USER_CANCELLED' || /cancell?ed|dismissed|12501/i.test(msg)) {
+        return;
+      }
+
+      if (msg.includes('28444') || /developer console is not set up correctly/i.test(msg)) {
+        setAuthError(
+          'Google One-Tap needs your Android app (com.capypera.app) and APK SHA-1 fingerprint added in Firebase Console → Project Settings.'
+        );
+        return;
+      }
+
       setAuthError(msg);
     }
   }, []);
@@ -701,6 +758,11 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return;
     }
     await signOut(auth);
+    if (Capacitor.isNativePlatform()) {
+      await ensureNativeGoogleInit()
+        .then(() => SocialLogin.logout({ provider: 'google' }))
+        .catch(() => {});
+    }
     setAccounts([]);
     setCreditCards([]);
     setInstallments([]);

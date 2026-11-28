@@ -90,7 +90,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "976aa82ef9a5f75910b77effceef5482"
   }, {
     "url": "index.html",
-    "revision": "f7493bed2bf85712f49bc5faa1b8e5e0"
+    "revision": "a3d4fc77da4e91180a482abea26770b4"
   }, {
     "url": "icon.svg",
     "revision": "73612e1a4e1e5e3175c292c11066ccad"
@@ -113,28 +113,58 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "src/assets/images/capybara_chill_banner_1795847213647.jpg",
     "revision": "26e7b052c06db59259aad3c21d22e56c"
   }, {
+    "url": "assets/web-Cmjzmsc5.js",
+    "revision": null
+  }, {
     "url": "assets/rolldown-runtime-DoHqwKmD.js",
     "revision": null
   }, {
     "url": "assets/purify.es-BQJV6A36.js",
     "revision": null
   }, {
-    "url": "assets/index.es-CHOzm0zw.js",
+    "url": "assets/index.es-Dn9K6Iuu.js",
     "revision": null
   }, {
-    "url": "assets/index-Di-g3iZP.js",
+    "url": "assets/index-aMaLc3sO.css",
     "revision": null
   }, {
-    "url": "assets/index-DcPnNGJ_.css",
+    "url": "assets/index-2OvDi6TW.js",
     "revision": null
   }, {
     "url": "assets/html2canvas-CN9Cz3R7.js",
     "revision": null
   }, {
-    "url": "assets/firebase-BXIafSFf.js",
+    "url": "assets/firebase-B5Zfjt89.js",
     "revision": null
   }, {
     "url": "assets/charts-DMBzhpwl.js",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261128_163033_Chrome_ec409570.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261128_163028_Chrome_34e1b1e0.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261128_163020_Chrome_358a12ba.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261128_161901_Chrome_cece6633.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261128_161607_Chrome_564b5eb9.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261128_161323_Chrome_f76b6928.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261128_160903_Chrome_e12839b3.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261128_160531_Chrome_8e1751fd.jpg",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/Screenshot_20261128_160135_Chrome_a72a7da4.jpg",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",
