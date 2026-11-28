@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CapyPera</string>
+    <string name="title_activity_main">CapyPera</string>
+    <string name="package_name">com.capypera.app</string>
+    <string name="custom_url_scheme">com.capypera.app</string>
+</resources>

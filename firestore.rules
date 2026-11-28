@@ -1,0 +1,512 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny all paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function workspaceExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function cardExists(userId, cardId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/creditCards/$(cardId));
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNumber(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    function isValidInt(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    // Validation Blueprint: UserWorkspace
+    function isValidUserWorkspace(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'email', 'displayName', 'salarySchedule', 'monthlySalary',
+        'cutoff15Allocation', 'cutoff30Allocation', 'themeMode', 'bgPreset',
+        'customBgHex', 'customPlatforms', 'hasSampleData', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'email', 'displayName', 'salarySchedule', 'monthlySalary',
+        'cutoff15Allocation', 'cutoff30Allocation', 'themeMode', 'bgPreset',
+        'customBgHex', 'customPlatforms', 'hasSampleData', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      isBoundedString(data.email, 0, 256) &&
+      isBoundedString(data.displayName, 1, 80) &&
+      data.salarySchedule in ['bimonthly', 'monthly'] &&
+      isValidNumber(data.monthlySalary, 0, 100000000) &&
+      isValidNumber(data.cutoff15Allocation, 0, 100000000) &&
+      isValidNumber(data.cutoff30Allocation, 0, 100000000) &&
+      data.themeMode in ['light', 'dark'] &&
+      data.bgPreset in ['sand', 'sage', 'lavender', 'slate', 'classic', 'custom'] &&
+      isBoundedString(data.customBgHex, 7, 7) &&
+      data.customBgHex.matches('^#[0-9A-Fa-f]{6}$') &&
+      data.customPlatforms is list &&
+      data.customPlatforms.size() <= 10 &&
+      (data.customPlatforms.size() == 0 || isBoundedString(data.customPlatforms[0], 1, 40)) &&
+      data.hasSampleData is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: Account
+    function isValidAccount(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'name', 'type', 'institution', 'balance',
+        'accountNumberLast4', 'isSample', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'name', 'type', 'institution', 'balance',
+        'accountNumberLast4', 'isSample', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      isBoundedString(data.name, 1, 60) &&
+      data.type in ['cash', 'ewallet', 'bank'] &&
+      isBoundedString(data.institution, 0, 60) &&
+      isValidNumber(data.balance, -100000000, 1000000000) &&
+      isBoundedString(data.accountNumberLast4, 0, 4) &&
+      data.isSample is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: CreditCard
+    function isValidCreditCard(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'bankName', 'cardName', 'last4', 'totalLimit',
+        'soaDay', 'dueDay', 'cutoffAssignment', 'statementPaidAmount',
+        'lastStatementPaidMonth', 'accentColor', 'isSample', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'bankName', 'cardName', 'last4', 'totalLimit',
+        'soaDay', 'dueDay', 'cutoffAssignment', 'statementPaidAmount',
+        'lastStatementPaidMonth', 'accentColor', 'isSample', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      isBoundedString(data.bankName, 1, 60) &&
+      isBoundedString(data.cardName, 1, 60) &&
+      isBoundedString(data.last4, 0, 4) &&
+      isValidNumber(data.totalLimit, 0, 100000000) &&
+      isValidInt(data.soaDay, 1, 31) &&
+      isValidInt(data.dueDay, 1, 31) &&
+      data.cutoffAssignment in ['15th', '30th'] &&
+      isValidNumber(data.statementPaidAmount, 0, 100000000) &&
+      isBoundedString(data.lastStatementPaidMonth, 0, 7) &&
+      isBoundedString(data.accentColor, 1, 20) &&
+      data.isSample is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: Installment
+    function isValidInstallment(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'cardId', 'itemName', 'merchant', 'totalAmount',
+        'monthlyAmortization', 'startDate', 'totalTerms', 'paidTerms',
+        'isBorrowed', 'borrowerName', 'borrowerPaidCurrentMonth',
+        'cutoffOverride', 'isSample', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'cardId', 'itemName', 'merchant', 'totalAmount',
+        'monthlyAmortization', 'startDate', 'totalTerms', 'paidTerms',
+        'isBorrowed', 'borrowerName', 'borrowerPaidCurrentMonth',
+        'cutoffOverride', 'isSample', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      isValidId(data.cardId) &&
+      isBoundedString(data.itemName, 1, 100) &&
+      isBoundedString(data.merchant, 1, 60) &&
+      isValidNumber(data.totalAmount, 0, 100000000) &&
+      isValidNumber(data.monthlyAmortization, 0, 100000000) &&
+      isBoundedString(data.startDate, 10, 10) &&
+      isValidInt(data.totalTerms, 1, 60) &&
+      isValidInt(data.paidTerms, 0, 60) &&
+      data.paidTerms <= data.totalTerms &&
+      data.isBorrowed is bool &&
+      isBoundedString(data.borrowerName, 0, 60) &&
+      data.borrowerPaidCurrentMonth is bool &&
+      data.cutoffOverride in ['card_default', '15th', '30th'] &&
+      data.isSample is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: Transaction
+    function isValidTransaction(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'type', 'amount', 'category', 'merchant', 'platform',
+        'paymentMethod', 'sourceId', 'sourceLabel', 'dateISO', 'notes',
+        'isForSomeoneElse', 'borrowerName', 'borrowerSettled',
+        'cutoffCycle', 'isBilled', 'isSample', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'type', 'amount', 'category', 'merchant', 'platform',
+        'paymentMethod', 'sourceId', 'sourceLabel', 'dateISO', 'notes',
+        'isForSomeoneElse', 'borrowerName', 'borrowerSettled',
+        'cutoffCycle', 'isBilled', 'isSample', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      data.type in ['expense', 'income', 'card_charge', 'payment'] &&
+      isValidNumber(data.amount, 0.01, 100000000) &&
+      isBoundedString(data.category, 1, 40) &&
+      isBoundedString(data.merchant, 1, 80) &&
+      isBoundedString(data.platform, 1, 40) &&
+      data.paymentMethod in ['cash', 'ewallet', 'bank', 'credit_card', 'spaylater', 'lazpaylater', 'cod'] &&
+      isBoundedString(data.sourceId, 0, 128) &&
+      isBoundedString(data.sourceLabel, 0, 60) &&
+      isBoundedString(data.dateISO, 10, 25) &&
+      isBoundedString(data.notes, 0, 240) &&
+      data.isForSomeoneElse is bool &&
+      isBoundedString(data.borrowerName, 0, 60) &&
+      data.borrowerSettled is bool &&
+      data.cutoffCycle in ['15th', '30th', 'none'] &&
+      data.isBilled is bool &&
+      data.isSample is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: RecurringBill
+    function isValidRecurringBill(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'name', 'category', 'amount', 'dueDay', 'cutoffCycle',
+        'lastPaidMonth', 'defaultAccountId', 'notes', 'isActive',
+        'isSample', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'name', 'category', 'amount', 'dueDay', 'cutoffCycle',
+        'lastPaidMonth', 'defaultAccountId', 'notes', 'isActive',
+        'isSample', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      isBoundedString(data.name, 1, 80) &&
+      data.category in ['utility', 'housing', 'government', 'subscription', 'other'] &&
+      isValidNumber(data.amount, 0, 100000000) &&
+      isValidInt(data.dueDay, 1, 31) &&
+      data.cutoffCycle in ['15th', '30th'] &&
+      isBoundedString(data.lastPaidMonth, 0, 7) &&
+      isBoundedString(data.defaultAccountId, 0, 128) &&
+      isBoundedString(data.notes, 0, 160) &&
+      data.isActive is bool &&
+      data.isSample is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: Pautang
+    function isValidPautang(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'borrowerName', 'amountLent', 'amountPaid', 'dateLent',
+        'plannedPaymentDate', 'sourceAccountId', 'sourceLabel', 'notes',
+        'status', 'isSample', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'borrowerName', 'amountLent', 'amountPaid', 'dateLent',
+        'plannedPaymentDate', 'sourceAccountId', 'sourceLabel', 'notes',
+        'status', 'isSample', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      isBoundedString(data.borrowerName, 1, 60) &&
+      isValidNumber(data.amountLent, 0.01, 100000000) &&
+      isValidNumber(data.amountPaid, 0, 100000000) &&
+      data.amountPaid <= data.amountLent &&
+      isBoundedString(data.dateLent, 10, 10) &&
+      isBoundedString(data.plannedPaymentDate, 10, 10) &&
+      isBoundedString(data.sourceAccountId, 0, 128) &&
+      isBoundedString(data.sourceLabel, 0, 60) &&
+      isBoundedString(data.notes, 0, 240) &&
+      data.status in ['unpaid', 'partial', 'paid'] &&
+      data.isSample is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: BorrowedDebt
+    function isValidBorrowedDebt(data, userId) {
+      return data.keys().hasAll([
+        'userId', 'lenderName', 'amountBorrowed', 'amountRepaid', 'dateBorrowed',
+        'dueDate', 'depositAccountId', 'depositLabel', 'notes',
+        'status', 'isSample', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'userId', 'lenderName', 'amountBorrowed', 'amountRepaid', 'dateBorrowed',
+        'dueDate', 'depositAccountId', 'depositLabel', 'notes',
+        'status', 'isSample', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.userId) &&
+      data.userId == userId &&
+      data.userId == request.auth.uid &&
+      isBoundedString(data.lenderName, 1, 60) &&
+      isValidNumber(data.amountBorrowed, 0.01, 100000000) &&
+      isValidNumber(data.amountRepaid, 0, 100000000) &&
+      data.amountRepaid <= data.amountBorrowed &&
+      isBoundedString(data.dateBorrowed, 10, 10) &&
+      isBoundedString(data.dueDate, 10, 10) &&
+      isBoundedString(data.depositAccountId, 0, 128) &&
+      isBoundedString(data.depositLabel, 0, 60) &&
+      isBoundedString(data.notes, 0, 240) &&
+      data.status in ['unpaid', 'partial', 'paid'] &&
+      data.isSample is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // User Workspace root document (PII isolated strictly to owner)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserWorkspace(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserWorkspace(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Update salary & cutoff schedule
+          incoming().diff(existing()).affectedKeys().hasOnly(['salarySchedule', 'monthlySalary', 'cutoff15Allocation', 'cutoff30Allocation', 'updatedAt']) ||
+          // Action: Update appearance & theme
+          incoming().diff(existing()).affectedKeys().hasOnly(['themeMode', 'bgPreset', 'customBgHex', 'updatedAt']) ||
+          // Action: Update custom shopping platforms
+          incoming().diff(existing()).affectedKeys().hasOnly(['customPlatforms', 'updatedAt']) ||
+          // Action: Update sample data flag or profile name
+          incoming().diff(existing()).affectedKeys().hasOnly(['hasSampleData', 'displayName', 'updatedAt'])
+        );
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // Accounts subcollection
+      match /accounts/{accountId} {
+        allow get: if isValidId(userId) && isValidId(accountId) && isOwner(userId) && workspaceExists(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(accountId) &&
+          isOwner(userId) &&
+          isValidAccount(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId);
+        allow update: if isValidId(userId) && isValidId(accountId) &&
+          isOwner(userId) &&
+          isValidAccount(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId) &&
+          (
+            // Action: Adjust balance
+            incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'updatedAt']) ||
+            // Action: Edit account profile
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'institution', 'balance', 'accountNumberLast4', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(accountId) && isOwner(userId) && workspaceExists(userId);
+      }
+
+      // Credit Cards subcollection
+      match /creditCards/{cardId} {
+        allow get: if isValidId(userId) && isValidId(cardId) && isOwner(userId) && workspaceExists(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(cardId) &&
+          isOwner(userId) &&
+          isValidCreditCard(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId);
+        allow update: if isValidId(userId) && isValidId(cardId) &&
+          isOwner(userId) &&
+          isValidCreditCard(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId) &&
+          (
+            // Action: Assign cutoff cycle
+            incoming().diff(existing()).affectedKeys().hasOnly(['cutoffAssignment', 'updatedAt']) ||
+            // Action: Record statement payment
+            incoming().diff(existing()).affectedKeys().hasOnly(['statementPaidAmount', 'lastStatementPaidMonth', 'updatedAt']) ||
+            // Action: Edit card details
+            incoming().diff(existing()).affectedKeys().hasOnly(['bankName', 'cardName', 'last4', 'totalLimit', 'soaDay', 'dueDay', 'cutoffAssignment', 'accentColor', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(cardId) && isOwner(userId) && workspaceExists(userId);
+      }
+
+      // Installments subcollection
+      match /installments/{installmentId} {
+        allow get: if isValidId(userId) && isValidId(installmentId) && isOwner(userId) && workspaceExists(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(installmentId) &&
+          isOwner(userId) &&
+          isValidInstallment(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId) &&
+          cardExists(userId, incoming().cardId);
+        allow update: if isValidId(userId) && isValidId(installmentId) &&
+          isOwner(userId) &&
+          isValidInstallment(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().cardId == existing().cardId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId) &&
+          (
+            // Action: Advance installment term
+            incoming().diff(existing()).affectedKeys().hasOnly(['paidTerms', 'borrowerPaidCurrentMonth', 'updatedAt']) ||
+            // Action: Toggle borrower monthly payment status
+            incoming().diff(existing()).affectedKeys().hasOnly(['borrowerPaidCurrentMonth', 'updatedAt']) ||
+            // Action: Edit installment plan or cutoff override
+            incoming().diff(existing()).affectedKeys().hasOnly(['isBorrowed', 'borrowerName', 'borrowerPaidCurrentMonth', 'cutoffOverride', 'itemName', 'merchant', 'startDate', 'totalAmount', 'monthlyAmortization', 'totalTerms', 'paidTerms', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(installmentId) && isOwner(userId) && workspaceExists(userId);
+      }
+
+      // Transactions subcollection
+      match /transactions/{transactionId} {
+        allow get: if isValidId(userId) && isValidId(transactionId) && isOwner(userId) && workspaceExists(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(transactionId) &&
+          isOwner(userId) &&
+          isValidTransaction(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId);
+        allow update: if isValidId(userId) && isValidId(transactionId) &&
+          isOwner(userId) &&
+          isValidTransaction(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId) &&
+          (
+            // Action: Toggle borrower settled or billed status or cutoff cycle
+            incoming().diff(existing()).affectedKeys().hasOnly(['borrowerSettled', 'isBilled', 'cutoffCycle', 'updatedAt']) ||
+            // Action: Edit transaction details
+            incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'category', 'merchant', 'platform', 'paymentMethod', 'sourceId', 'sourceLabel', 'dateISO', 'notes', 'isForSomeoneElse', 'borrowerName', 'borrowerSettled', 'cutoffCycle', 'isBilled', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(transactionId) && isOwner(userId) && workspaceExists(userId);
+      }
+
+      // Recurring Bills subcollection
+      match /recurringBills/{billId} {
+        allow get: if isValidId(userId) && isValidId(billId) && isOwner(userId) && workspaceExists(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(billId) &&
+          isOwner(userId) &&
+          isValidRecurringBill(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId);
+        allow update: if isValidId(userId) && isValidId(billId) &&
+          isOwner(userId) &&
+          isValidRecurringBill(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId) &&
+          (
+            // Action: Mark bill paid for month (with optional variable final bill amount)
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastPaidMonth', 'amount', 'updatedAt']) ||
+            // Action: Edit recurring bill
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'amount', 'dueDay', 'cutoffCycle', 'defaultAccountId', 'notes', 'isActive', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(billId) && isOwner(userId) && workspaceExists(userId);
+      }
+
+      // Pautang subcollection
+      match /pautang/{pautangId} {
+        allow get: if isValidId(userId) && isValidId(pautangId) && isOwner(userId) && workspaceExists(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(pautangId) &&
+          isOwner(userId) &&
+          isValidPautang(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId);
+        allow update: if isValidId(userId) && isValidId(pautangId) &&
+          isOwner(userId) &&
+          existing().status != 'paid' &&
+          isValidPautang(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId) &&
+          (
+            // Action: Record payment toward pautang
+            incoming().diff(existing()).affectedKeys().hasOnly(['amountPaid', 'status', 'updatedAt']) ||
+            // Action: Edit pautang notes or planned payment date
+            incoming().diff(existing()).affectedKeys().hasOnly(['borrowerName', 'amountLent', 'plannedPaymentDate', 'notes', 'status', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(pautangId) && isOwner(userId) && workspaceExists(userId);
+      }
+
+      // Borrowed Debts (Utang Payable) subcollection
+      match /borrowedDebts/{debtId} {
+        allow get: if isValidId(userId) && isValidId(debtId) && isOwner(userId) && workspaceExists(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(debtId) &&
+          isOwner(userId) &&
+          isValidBorrowedDebt(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId);
+        allow update: if isValidId(userId) && isValidId(debtId) &&
+          isOwner(userId) &&
+          existing().status != 'paid' &&
+          isValidBorrowedDebt(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          workspaceExists(userId) &&
+          (
+            // Action: Record repayment toward borrowed debt
+            incoming().diff(existing()).affectedKeys().hasOnly(['amountRepaid', 'status', 'updatedAt']) ||
+            // Action: Edit borrowed debt details
+            incoming().diff(existing()).affectedKeys().hasOnly(['lenderName', 'amountBorrowed', 'dueDate', 'notes', 'status', 'updatedAt'])
+          );
+        allow delete: if isValidId(userId) && isValidId(debtId) && isOwner(userId) && workspaceExists(userId);
+      }
+    }
+  }
+}

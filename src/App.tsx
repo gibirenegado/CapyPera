@@ -1,0 +1,283 @@
+import React, { useState } from 'react';
+import {
+  CalendarDays,
+  CreditCard,
+  LayoutDashboard,
+  Moon,
+  Plus,
+  Receipt,
+  Settings,
+  Sun,
+  Wallet,
+} from 'lucide-react';
+import { AuthScreen } from './components/AuthScreen';
+import { AccountsView } from './components/AccountsView';
+import { BillsAndPautangView } from './components/BillsAndPautangView';
+import { CalendarView } from './components/CalendarView';
+import { CapybaraCoinLogo } from './components/CapybaraCoinLogo';
+import { CardsAndShoppingView } from './components/CardsAndShoppingView';
+import { DashboardView } from './components/DashboardView';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { QuickAddModal } from './components/QuickAddModal';
+import { SettingsView } from './components/SettingsView';
+import { FinanceProvider, useFinance } from './context/FinanceContext';
+import type { ActiveTab } from './types/finance';
+
+const NAV_ITEMS: Array<{ id: ActiveTab; label: string; shortLabel: string; icon: React.FC<{ className?: string }> }> = [
+  { id: 'dashboard', label: 'Dashboard', shortLabel: 'Home', icon: LayoutDashboard },
+  { id: 'accounts', label: 'Wallets & Cutoff', shortLabel: 'Wallets', icon: Wallet },
+  { id: 'cards', label: 'Cards & Shops', shortLabel: 'Cards', icon: CreditCard },
+  { id: 'calendar', label: 'Calendar', shortLabel: 'Calendar', icon: CalendarDays },
+  { id: 'bills', label: 'Bills & Pautang', shortLabel: 'Bills', icon: Receipt },
+];
+
+const CapyPeraShell: React.FC = () => {
+  const { authMode, workspace, isLoadingData, updateThemeSettings } = useFinance();
+  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddMode, setQuickAddMode] = useState<'expense' | 'income' | 'online'>('expense');
+
+  if (authMode === 'loading') {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[var(--capy-bg)] text-[var(--capy-text)]">
+        <CapybaraCoinLogo size="md" />
+        <p className="text-sm font-medium text-[var(--capy-text-muted)]">Loading CapyPera...</p>
+      </div>
+    );
+  }
+
+  if (authMode === 'unauthenticated' || authMode === 'needs_verification') {
+    return (
+      <>
+        <AuthScreen />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
+  const openQuickAdd = (mode: 'expense' | 'income' | 'online' = 'expense') => {
+    setQuickAddMode(mode);
+    setQuickAddOpen(true);
+  };
+
+  const toggleDayNight = () => {
+    updateThemeSettings({
+      themeMode: workspace.themeMode === 'dark' ? 'light' : 'dark',
+      bgPreset: workspace.bgPreset,
+      customBgHex: workspace.customBgHex,
+    });
+  };
+
+  return (
+    <div className="min-h-screen bg-[var(--capy-bg)] text-[var(--capy-text)] flex flex-col md:flex-row">
+      {/* Desktop Sidebar */}
+      <aside className="hidden md:flex md:w-64 lg:w-72 shrink-0 flex-col justify-between border-r border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sticky top-0 h-screen">
+        <div className="space-y-6">
+          {/* Brand */}
+          <div className="flex items-center gap-3">
+            <CapybaraCoinLogo size="sm" />
+            <div className="min-w-0">
+              <span className="font-display text-lg font-bold tracking-tight block leading-none">
+                CapyPera
+              </span>
+              <span className="text-[11px] text-[var(--capy-text-muted)] block mt-1 truncate">
+                Chill lang, basta may pera.
+              </span>
+            </div>
+          </div>
+
+          {/* Primary Quick Add Button */}
+          <button
+            type="button"
+            onClick={() => openQuickAdd('expense')}
+            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--capy-accent)] text-white text-sm font-semibold hover:opacity-90 transition-opacity shadow-xs"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Quick Add Entry</span>
+          </button>
+
+          {/* Navigation */}
+          <nav className="space-y-1">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`w-full min-h-[42px] flex items-center gap-3 px-3.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] font-semibold'
+                      : 'text-[var(--capy-text-muted)] hover:bg-[var(--capy-surface-muted)] hover:text-[var(--capy-text)]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className={`w-full min-h-[42px] flex items-center gap-3 px-3.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
+                activeTab === 'settings'
+                  ? 'bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] font-semibold'
+                  : 'text-[var(--capy-text-muted)] hover:bg-[var(--capy-surface-muted)] hover:text-[var(--capy-text)]'
+              }`}
+            >
+              <Settings className="w-4 h-4 shrink-0" />
+              <span>Settings & Theme</span>
+            </button>
+          </nav>
+        </div>
+
+        {/* Bottom Workspace Controls */}
+        <div className="pt-4 border-t border-[var(--capy-border)] flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold truncate">{workspace.displayName}</p>
+            <p className="text-[11px] text-[var(--capy-text-muted)] truncate">
+              {authMode === 'authenticated' ? 'Cloud Sync' : 'Local Preview'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={toggleDayNight}
+            aria-label="Toggle day or night mode"
+            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-[var(--capy-border)] hover:bg-[var(--capy-surface-muted)]"
+          >
+            {workspace.themeMode === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Wrapper */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Compact Mobile Header (52px + safe area inset) */}
+        <header className="md:hidden sticky top-0 z-30 pt-safe border-b border-[var(--capy-border)] bg-[var(--capy-surface)]/90 backdrop-blur-md">
+          <div className="h-13 px-4 flex items-center justify-between gap-4">
+            <button
+              type="button"
+              onClick={() => setActiveTab('dashboard')}
+              className="flex items-center gap-2 whitespace-nowrap shrink-0"
+            >
+              <div className="w-8 h-8 flex items-center justify-center shrink-0">
+                <CapybaraCoinLogo size="sm" />
+              </div>
+              <span className="font-display text-base font-bold tracking-tight">CapyPera</span>
+            </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={toggleDayNight}
+                aria-label="Toggle theme"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]"
+              >
+                {workspace.themeMode === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                aria-label="Open settings"
+                className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl ${
+                  activeTab === 'settings'
+                    ? 'bg-[var(--capy-accent-soft)] text-[var(--capy-accent)]'
+                    : 'text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]'
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Main Viewport */}
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-28 md:pb-12">
+          {isLoadingData ? (
+            <div className="space-y-4">
+              <div className="h-36 rounded-3xl bg-[var(--capy-surface)] border border-[var(--capy-border)] animate-pulse" />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="h-44 rounded-3xl bg-[var(--capy-surface)] border border-[var(--capy-border)] animate-pulse" />
+                <div className="h-44 rounded-3xl bg-[var(--capy-surface)] border border-[var(--capy-border)] animate-pulse" />
+              </div>
+            </div>
+          ) : (
+            <>
+              {activeTab === 'dashboard' && (
+                <DashboardView
+                  onNavigate={(tab) => setActiveTab(tab)}
+                  onQuickAdd={() => openQuickAdd('expense')}
+                />
+              )}
+              {activeTab === 'accounts' && (
+                <AccountsView onOpenIncomeEntry={() => openQuickAdd('income')} />
+              )}
+              {activeTab === 'cards' && (
+                <CardsAndShoppingView onOpenOnlineOrderModal={() => openQuickAdd('online')} />
+              )}
+              {activeTab === 'calendar' && <CalendarView />}
+              {activeTab === 'bills' && <BillsAndPautangView />}
+              {activeTab === 'settings' && <SettingsView />}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Prominent Floating Action Button (FAB) */}
+      <button
+        type="button"
+        onClick={() => openQuickAdd('expense')}
+        aria-label="Quick add expense or entry"
+        className="fixed right-4 bottom-20 md:right-7 md:bottom-7 z-40 h-14 w-14 rounded-2xl bg-[var(--capy-accent)] text-white shadow-lg flex items-center justify-center hover:opacity-95 active:scale-95 transition-transform"
+      >
+        <Plus className="w-6 h-6" />
+      </button>
+
+      {/* Mobile Persistent Bottom Navigation Bar (compact 60px) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-15 pb-safe border-t border-[var(--capy-border)] bg-[var(--capy-surface)]/95 backdrop-blur-md grid grid-cols-5 items-center">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                active ? 'text-[var(--capy-accent)]' : 'text-[var(--capy-text-muted)]'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="text-[10px] font-semibold tracking-tight whitespace-nowrap">
+                {item.shortLabel}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Quick Add Expense Modal */}
+      {quickAddOpen && (
+        <QuickAddModal
+          open={quickAddOpen}
+          initialMode={quickAddMode}
+          onClose={() => setQuickAddOpen(false)}
+        />
+      )}
+
+      <OfflineIndicator />
+    </div>
+  );
+};
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <FinanceProvider>
+        <CapyPeraShell />
+      </FinanceProvider>
+    </ErrorBoundary>
+  );
+}

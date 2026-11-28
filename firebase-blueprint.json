@@ -1,0 +1,322 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Private personal finance workspace profile, salary schedule, and theme settings for a single user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 256 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "salarySchedule": { "type": "string", "enum": ["bimonthly", "monthly"] },
+        "monthlySalary": { "type": "number" },
+        "cutoff15Allocation": { "type": "number" },
+        "cutoff30Allocation": { "type": "number" },
+        "themeMode": { "type": "string", "enum": ["light", "dark"] },
+        "bgPreset": { "type": "string", "enum": ["sand", "sage", "lavender", "slate", "classic", "custom"] },
+        "customBgHex": { "type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "customPlatforms": { "type": "array", "description": "Up to 10 custom shopping platforms" },
+        "hasSampleData": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "email",
+        "displayName",
+        "salarySchedule",
+        "monthlySalary",
+        "cutoff15Allocation",
+        "cutoff30Allocation",
+        "themeMode",
+        "bgPreset",
+        "customBgHex",
+        "customPlatforms",
+        "hasSampleData",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Account": {
+      "title": "Account",
+      "description": "Cash on hand, e-wallet, or bank account owned by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 60 },
+        "type": { "type": "string", "enum": ["cash", "ewallet", "bank"] },
+        "institution": { "type": "string", "maxLength": 60 },
+        "balance": { "type": "number" },
+        "accountNumberLast4": { "type": "string", "maxLength": 4 },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "type", "institution", "balance", "accountNumberLast4", "isSample", "createdAt", "updatedAt"]
+    },
+    "CreditCard": {
+      "title": "CreditCard",
+      "description": "Credit card profile with limit, SOA/due dates, and salary cutoff assignment.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bankName": { "type": "string", "maxLength": 60 },
+        "cardName": { "type": "string", "maxLength": 60 },
+        "last4": { "type": "string", "maxLength": 4 },
+        "totalLimit": { "type": "number" },
+        "soaDay": { "type": "integer" },
+        "dueDay": { "type": "integer" },
+        "cutoffAssignment": { "type": "string", "enum": ["15th", "30th"] },
+        "statementPaidAmount": { "type": "number" },
+        "lastStatementPaidMonth": { "type": "string", "maxLength": 7 },
+        "accentColor": { "type": "string", "maxLength": 20 },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "bankName",
+        "cardName",
+        "last4",
+        "totalLimit",
+        "soaDay",
+        "dueDay",
+        "cutoffAssignment",
+        "statementPaidAmount",
+        "lastStatementPaidMonth",
+        "accentColor",
+        "isSample",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Installment": {
+      "title": "Installment",
+      "description": "Ongoing credit card installment plan with personal or borrower share tagging.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cardId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemName": { "type": "string", "maxLength": 100 },
+        "merchant": { "type": "string", "maxLength": 60 },
+        "totalAmount": { "type": "number" },
+        "monthlyAmortization": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 10 },
+        "totalTerms": { "type": "integer" },
+        "paidTerms": { "type": "integer" },
+        "isBorrowed": { "type": "boolean" },
+        "borrowerName": { "type": "string", "maxLength": 60 },
+        "borrowerPaidCurrentMonth": { "type": "boolean" },
+        "cutoffOverride": { "type": "string", "enum": ["card_default", "15th", "30th"] },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "cardId",
+        "itemName",
+        "merchant",
+        "totalAmount",
+        "monthlyAmortization",
+        "startDate",
+        "totalTerms",
+        "paidTerms",
+        "isBorrowed",
+        "borrowerName",
+        "borrowerPaidCurrentMonth",
+        "cutoffOverride",
+        "isSample",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Expense, salary inflow, credit card charge, online order, or payment record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["expense", "income", "card_charge", "payment"] },
+        "amount": { "type": "number" },
+        "category": { "type": "string", "maxLength": 40 },
+        "merchant": { "type": "string", "maxLength": 80 },
+        "platform": { "type": "string", "maxLength": 40 },
+        "paymentMethod": { "type": "string", "enum": ["cash", "ewallet", "bank", "credit_card", "spaylater", "lazpaylater", "cod"] },
+        "sourceId": { "type": "string", "maxLength": 128 },
+        "sourceLabel": { "type": "string", "maxLength": 60 },
+        "dateISO": { "type": "string", "maxLength": 25 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "isForSomeoneElse": { "type": "boolean" },
+        "borrowerName": { "type": "string", "maxLength": 60 },
+        "borrowerSettled": { "type": "boolean" },
+        "cutoffCycle": { "type": "string", "enum": ["15th", "30th", "none"] },
+        "isBilled": { "type": "boolean" },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "type",
+        "amount",
+        "category",
+        "merchant",
+        "platform",
+        "paymentMethod",
+        "sourceId",
+        "sourceLabel",
+        "dateISO",
+        "notes",
+        "isForSomeoneElse",
+        "borrowerName",
+        "borrowerSettled",
+        "cutoffCycle",
+        "isBilled",
+        "isSample",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RecurringBill": {
+      "title": "RecurringBill",
+      "description": "Fixed monthly utility, housing, government contribution, or custom recurring bill.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "enum": ["utility", "housing", "government", "subscription", "other"] },
+        "amount": { "type": "number" },
+        "dueDay": { "type": "integer" },
+        "cutoffCycle": { "type": "string", "enum": ["15th", "30th"] },
+        "lastPaidMonth": { "type": "string", "maxLength": 7 },
+        "defaultAccountId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 160 },
+        "isActive": { "type": "boolean" },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "category",
+        "amount",
+        "dueDay",
+        "cutoffCycle",
+        "lastPaidMonth",
+        "defaultAccountId",
+        "notes",
+        "isActive",
+        "isSample",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Pautang": {
+      "title": "Pautang",
+      "description": "Money lent or shared expense receivable owed by a borrower.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "borrowerName": { "type": "string", "maxLength": 60 },
+        "amountLent": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "dateLent": { "type": "string", "maxLength": 10 },
+        "plannedPaymentDate": { "type": "string", "maxLength": 10 },
+        "sourceAccountId": { "type": "string", "maxLength": 128 },
+        "sourceLabel": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["unpaid", "partial", "paid"] },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "borrowerName",
+        "amountLent",
+        "amountPaid",
+        "dateLent",
+        "plannedPaymentDate",
+        "sourceAccountId",
+        "sourceLabel",
+        "notes",
+        "status",
+        "isSample",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BorrowedDebt": {
+      "title": "BorrowedDebt",
+      "description": "Money borrowed by the user from another person (utang payable).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lenderName": { "type": "string", "maxLength": 60 },
+        "amountBorrowed": { "type": "number" },
+        "amountRepaid": { "type": "number" },
+        "dateBorrowed": { "type": "string", "maxLength": 10 },
+        "dueDate": { "type": "string", "maxLength": 10 },
+        "depositAccountId": { "type": "string", "maxLength": 128 },
+        "depositLabel": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["unpaid", "partial", "paid"] },
+        "isSample": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "lenderName",
+        "amountBorrowed",
+        "amountRepaid",
+        "dateBorrowed",
+        "dueDate",
+        "depositAccountId",
+        "depositLabel",
+        "notes",
+        "status",
+        "isSample",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Root private workspace profile and preferences per authenticated user."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/Account" },
+      "description": "User-owned cash, e-wallet, and bank accounts."
+    },
+    "/users/{userId}/creditCards/{cardId}": {
+      "schema": { "$ref": "#/entities/CreditCard" },
+      "description": "User-owned credit card profiles."
+    },
+    "/users/{userId}/installments/{installmentId}": {
+      "schema": { "$ref": "#/entities/Installment" },
+      "description": "User-owned credit card installment plans."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "User-owned expenses, income, card charges, and payments."
+    },
+    "/users/{userId}/recurringBills/{billId}": {
+      "schema": { "$ref": "#/entities/RecurringBill" },
+      "description": "User-owned recurring bills and government contributions."
+    },
+    "/users/{userId}/pautang/{pautangId}": {
+      "schema": { "$ref": "#/entities/Pautang" },
+      "description": "User-owned pautang receivables."
+    },
+    "/users/{userId}/borrowedDebts/{debtId}": {
+      "schema": { "$ref": "#/entities/BorrowedDebt" },
+      "description": "User-owned borrowed money payables (utang owed to others)."
+    }
+  }
+}
