@@ -12,7 +12,7 @@ interface SplitBillModalProps {
   onClose: () => void;
 }
 
-const PRESET_COUNTS = [2, 3, 4, 5, 6] as const;
+const PRESET_COUNTS = [2, 3, 4, 5, 6, 8, 10] as const;
 
 export const SplitBillModal: React.FC<SplitBillModalProps> = ({
   open,
@@ -164,12 +164,12 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm animate-backdrop-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full sm:max-w-md max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] text-[var(--capy-text)] p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-[var(--capy-accent-soft)] flex items-center justify-center shrink-0">
@@ -249,27 +249,31 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
               <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1.5">
                 How many people splitting?
               </label>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {PRESET_COUNTS.map((cnt) => (
-                  <button
-                    key={cnt}
-                    type="button"
-                    onClick={() => setSplitCount(cnt)}
-                    className={`min-h-[36px] px-3 rounded-xl text-xs font-mono-num font-semibold border transition-colors ${
-                      safeCount === cnt
-                        ? 'bg-[var(--capy-accent)] text-white border-[var(--capy-accent)]'
-                        : 'border-[var(--capy-border)] bg-[var(--capy-bg)] text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]'
-                    }`}
-                  >
-                    {cnt} pax
-                  </button>
-                ))}
-                <div className="inline-flex items-center rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)]">
+              <div className="flex items-center gap-2">
+                <select
+                  value={PRESET_COUNTS.includes(safeCount as (typeof PRESET_COUNTS)[number]) ? String(safeCount) : 'custom'}
+                  onChange={(e) => {
+                    if (e.target.value !== 'custom') {
+                      setSplitCount(parseInt(e.target.value, 10));
+                    }
+                  }}
+                  className="flex-1 min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
+                >
+                  {PRESET_COUNTS.map((cnt) => (
+                    <option key={cnt} value={cnt}>
+                      {cnt} people ({cnt} ways)
+                    </option>
+                  ))}
+                  {!PRESET_COUNTS.includes(safeCount as (typeof PRESET_COUNTS)[number]) && (
+                    <option value="custom">Custom ({safeCount} people)</option>
+                  )}
+                </select>
+                <div className="inline-flex items-center rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] shrink-0">
                   <button
                     type="button"
                     onClick={() => setSplitCount((c) => Math.max(2, c - 1))}
                     aria-label="Decrease people"
-                    className="p-2 hover:bg-[var(--capy-surface-muted)] rounded-l-xl"
+                    className="p-2.5 hover:bg-[var(--capy-surface-muted)] rounded-l-xl"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
@@ -285,7 +289,7 @@ export const SplitBillModal: React.FC<SplitBillModalProps> = ({
                     type="button"
                     onClick={() => setSplitCount((c) => Math.min(30, c + 1))}
                     aria-label="Increase people"
-                    className="p-2 hover:bg-[var(--capy-surface-muted)] rounded-r-xl"
+                    className="p-2.5 hover:bg-[var(--capy-surface-muted)] rounded-r-xl"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
+  ArrowLeftRight,
   ArrowUpRight,
   Banknote,
   Building2,
@@ -28,6 +29,7 @@ import {
   formatPHP,
   formatShortDate,
   getCardBillingCycleForSoaMonth,
+  getCardDueCountdown,
   getCurrentMonthKey,
   getTodayISO,
   shiftMonthKey,
@@ -43,12 +45,14 @@ import {
   type CutoffCycle,
   type Installment,
   type InstallmentKind,
+  type LimitScope,
   type SalarySchedule,
 } from '../types/finance';
 
 interface AccountsViewProps {
   onOpenDeposit: (opts?: { accountId?: string; destType?: AccountType }) => void;
   onOpenCardExpenseModal: (cardId: string) => void;
+  onOpenTransfer?: (fromId?: string) => void;
 }
 
 const getAccountAccentColor = (acc: Pick<Account, 'type' | 'institution' | 'name'>): string => {
@@ -77,6 +81,7 @@ const getAccountAccentColor = (acc: Pick<Account, 'type' | 'institution' | 'name
 export const AccountsView: React.FC<AccountsViewProps> = ({
   onOpenDeposit,
   onOpenCardExpenseModal,
+  onOpenTransfer,
 }) => {
   const {
     workspace,
@@ -89,7 +94,6 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     deleteAccount,
     updateSalarySchedule,
     saveCreditCard,
-    updateCardCutoff,
     payCreditCardStatement,
     deleteCreditCard,
     saveInstallment,
@@ -141,6 +145,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const [cardName, setCardName] = useState('');
   const [cardLast4, setCardLast4] = useState('');
   const [totalLimit, setTotalLimit] = useState('');
+  const [hasMadnessLimit, setHasMadnessLimit] = useState(false);
+  const [madnessLimit, setMadnessLimit] = useState('');
   const [soaDay, setSoaDay] = useState('12');
   const [dueDay, setDueDay] = useState('2');
   const [cutoffAssignment, setCutoffAssignment] = useState<CutoffCycle>('30th');
@@ -156,6 +162,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const [showInstModal, setShowInstModal] = useState(false);
   const [instCardId, setInstCardId] = useState('');
   const [installmentKind, setInstallmentKind] = useState<InstallmentKind>('purchase');
+  const [limitScope, setLimitScope] = useState<LimitScope>('regular');
   const [itemName, setItemName] = useState('');
   const [merchant, setMerchant] = useState('');
   const [totalAmount, setTotalAmount] = useState('');
@@ -163,6 +170,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const [paidTerms, setPaidTerms] = useState('0');
   const [monthlyAmort, setMonthlyAmort] = useState('');
   const [startDate, setStartDate] = useState(() => getTodayISO());
+  const [firstPaymentDate, setFirstPaymentDate] = useState(() => getTodayISO());
   const [isBorrowed, setIsBorrowed] = useState(false);
   const [borrowerName, setBorrowerName] = useState('');
   const [cutoffOverride, setCutoffOverride] = useState<'card_default' | CutoffCycle>('card_default');
@@ -290,6 +298,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       setCardName(card.cardName);
       setCardLast4(card.last4);
       setTotalLimit(String(card.totalLimit));
+      setHasMadnessLimit(Boolean(card.hasMadnessLimit));
+      setMadnessLimit(card.madnessLimit ? String(card.madnessLimit) : '');
       setSoaDay(String(card.soaDay));
       setDueDay(String(card.dueDay));
       setCutoffAssignment(card.cutoffAssignment);
@@ -300,6 +310,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       setCardName('');
       setCardLast4('');
       setTotalLimit('50000');
+      setHasMadnessLimit(false);
+      setMadnessLimit('');
       setSoaDay('12');
       setDueDay('2');
       setCutoffAssignment('30th');
@@ -316,6 +328,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
         cardName,
         last4: cardLast4,
         totalLimit: parseFloat(totalLimit) || 0,
+        hasMadnessLimit,
+        madnessLimit: hasMadnessLimit ? parseFloat(madnessLimit) || 0 : 0,
         soaDay: parseInt(soaDay, 10) || 1,
         dueDay: parseInt(dueDay, 10) || 15,
         cutoffAssignment,
@@ -331,13 +345,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     const targetCard = creditCards.find((c) => c.id === cardId);
     setInstCardId(cardId);
     setInstallmentKind(kind);
+    setLimitScope('regular');
     setItemName(kind === 'cash_advance' ? 'Credit Cash Advance' : '');
     setMerchant(kind === 'cash_advance' ? targetCard?.bankName || 'Bank Cash Advance' : '');
     setTotalAmount('');
     setTotalTerms('12');
     setPaidTerms('0');
     setMonthlyAmort('');
-    setStartDate(getTodayISO());
+    const today = getTodayISO();
+    setStartDate(today);
+    setFirstPaymentDate(today);
     setIsBorrowed(false);
     setBorrowerName('');
     setCutoffOverride('card_default');
@@ -351,14 +368,18 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     const tAmount = parseFloat(totalAmount) || 0;
     const terms = Math.min(60, Math.max(1, parseInt(totalTerms, 10) || 1));
     const mAmort = parseFloat(monthlyAmort) || tAmount / terms;
+    const targetCard = creditCards.find((c) => c.id === instCardId);
+    const resolvedScope: LimitScope = targetCard?.hasMadnessLimit ? limitScope : 'regular';
     await saveInstallment(
       {
         cardId: instCardId,
+        billingSourceType: 'card',
         itemName,
         merchant,
         totalAmount: tAmount,
         monthlyAmortization: mAmort,
         startDate,
+        firstPaymentDate: firstPaymentDate || startDate,
         totalTerms: terms,
         paidTerms: Math.min(terms, Math.max(0, parseInt(paidTerms, 10) || 0)),
         isBorrowed,
@@ -366,6 +387,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
         borrowerPaidCurrentMonth: false,
         cutoffOverride,
         installmentKind,
+        limitScope: resolvedScope,
         depositAccountId:
           installmentKind === 'cash_advance' && addCashAdvanceDeposit ? depositAccountId : '',
         isSample: false,
@@ -401,7 +423,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           setSelectedAccountId(acc.id);
           setAccountHistoryFilter('all');
         }}
-        className="group text-left rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] overflow-hidden hover:border-[var(--capy-accent)] hover:shadow-md transition-all flex flex-col justify-between"
+        className="group text-left rounded-3xl glass-surface overflow-hidden hover:border-[var(--capy-accent)] hover:shadow-md transition-all flex flex-col justify-between min-w-0"
       >
         {/* Visual Wallet/Bank Card Face */}
         <div
@@ -410,7 +432,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             background: `linear-gradient(135deg, ${color} 0%, ${color}dd 100%)`,
           }}
         >
-          <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start justify-between gap-2 min-w-0">
             <div className="min-w-0">
               <p className="text-[11px] uppercase tracking-wider text-white/80 font-medium truncate">
                 {acc.institution || (acc.type === 'ewallet' ? 'E-Wallet' : 'Bank Account')}
@@ -420,14 +442,14 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <div className="w-8 h-6 rounded-md border border-white/40 bg-white/20 shrink-0" />
           </div>
 
-          <div className="mt-5 flex items-end justify-between gap-2">
-            <div>
+          <div className="mt-5 flex flex-wrap items-end justify-between gap-2 min-w-0">
+            <div className="min-w-0">
               <p className="text-[11px] text-white/80">Available Balance</p>
-              <p className="text-xl font-bold font-mono-num tracking-tight">
+              <p className="text-lg sm:text-xl font-bold font-mono-num tracking-tight break-words">
                 {formatPHP(acc.balance)}
               </p>
             </div>
-            <span className="text-xs font-mono-num text-white/90 tracking-wider">
+            <span className="text-xs font-mono-num text-white/90 tracking-wider shrink-0">
               {acc.accountNumberLast4
                 ? `•••• ${acc.accountNumberLast4}`
                 : acc.type === 'ewallet'
@@ -438,9 +460,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
         </div>
 
         {/* Compact Card Footer */}
-        <div className="p-4 flex items-center justify-between gap-2 text-xs text-[var(--capy-text-muted)] bg-[var(--capy-surface)]">
+        <div className="p-4 flex items-center justify-between gap-2 text-xs text-[var(--capy-text-muted)] min-w-0">
           <span className="truncate">
-            {acc.type === 'ewallet' ? 'E-Wallet' : 'Bank Savings'} · Deposit & withdraw logs
+            {acc.type === 'ewallet' ? 'E-Wallet' : 'Bank Savings'} · Deposit &amp; withdraw logs
           </span>
           <span className="inline-flex items-center gap-0.5 font-semibold text-[var(--capy-accent)] group-hover:translate-x-0.5 transition-transform shrink-0">
             History <ChevronRight className="w-3.5 h-3.5" />
@@ -451,15 +473,15 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-16">
       {/* Header Summary */}
-      <div className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
+      <div className="rounded-3xl glass-surface p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 min-w-0">
+        <div className="min-w-0">
           <p className="text-xs font-medium text-[var(--capy-text-muted)]">Total Liquid Balances</p>
-          <h1 className="text-2xl sm:text-3xl font-bold font-mono-num mt-0.5">
+          <h1 className="text-2xl sm:text-3xl font-bold font-mono-num mt-0.5 break-words">
             {formatPHP(netCash)}
           </h1>
-          <p className="text-xs text-[var(--capy-text-muted)] mt-1">
+          <p className="text-xs text-[var(--capy-text-muted)] mt-1 break-words">
             Cash {formatPHP(cashGrandTotal)} · E-Wallets {formatPHP(ewalletSubtotal)} · Banks{' '}
             {formatPHP(bankSubtotal)} · {creditCards.length} credit card
             {creditCards.length === 1 ? '' : 's'}
@@ -486,6 +508,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <ArrowDownToLine className="w-4 h-4" />
             <span>Withdraw</span>
           </button>
+          {onOpenTransfer && (
+            <button
+              type="button"
+              onClick={() => onOpenTransfer()}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] text-xs font-semibold text-sky-700 dark:text-sky-400 hover:bg-[var(--capy-surface-muted)] whitespace-nowrap"
+            >
+              <ArrowLeftRight className="w-4 h-4" />
+              <span>Transfer</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -513,13 +545,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* Cash on Hand (Single Grand Total Card — press for Cash History) */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Banknote className="w-4 h-4 text-[var(--capy-accent)]" />
+            <Banknote className="w-4 h-4 text-[var(--capy-accent)] shrink-0" />
             <h2 className="text-base font-bold tracking-tight">Cash on Hand</h2>
           </div>
           <span className="text-xs text-[var(--capy-text-muted)]">
-            Press card for deposit & cash history
+            Press card for deposit &amp; cash history
           </span>
         </div>
 
@@ -532,23 +564,23 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           className="w-full group text-left rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] overflow-hidden hover:border-[var(--capy-accent)] hover:shadow-md transition-all"
         >
           <div
-            className="p-5 sm:p-6 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            className="p-5 sm:p-6 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0"
             style={{
               background: 'linear-gradient(135deg, #2D4A39 0%, #3F624D 100%)',
             }}
           >
-            <div className="space-y-1">
+            <div className="space-y-1 min-w-0">
               <p className="text-[11px] uppercase tracking-wider text-white/80 font-medium">
                 Physical Wallet Grand Total
               </p>
-              <p className="text-2xl sm:text-3xl font-bold font-mono-num tracking-tight">
+              <p className="text-2xl sm:text-3xl font-bold font-mono-num tracking-tight break-words">
                 {formatPHP(cashGrandTotal)}
               </p>
               <p className="text-xs text-white/80">
-                Includes cash deposits, ATM/e-wallet withdrawals & cash spending
+                Includes cash deposits, ATM/e-wallet withdrawals &amp; cash spending
               </p>
             </div>
-            <div className="inline-flex items-center gap-2 self-start sm:self-center px-3.5 py-2 rounded-xl bg-white/15 text-white text-xs font-semibold group-hover:bg-white/25 transition-colors shrink-0">
+            <div className="inline-flex items-center gap-2 self-start sm:self-center px-3.5 py-2 rounded-xl bg-white/15 text-white text-xs font-semibold group-hover:bg-white/25 transition-colors shrink-0 whitespace-nowrap">
               <History className="w-4 h-4" />
               <span>View Cash History</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -559,9 +591,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* E-Wallets Cards Grid */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Smartphone className="w-4 h-4 text-[var(--capy-accent)]" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <Smartphone className="w-4 h-4 text-[var(--capy-accent)] shrink-0" />
             <h2 className="text-base font-bold tracking-tight">
               E-Wallets ({ewalletAccounts.length})
             </h2>
@@ -572,7 +604,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           <button
             type="button"
             onClick={() => openCreateModal('ewallet')}
-            className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] text-xs font-semibold hover:bg-[var(--capy-surface-muted)] whitespace-nowrap"
+            className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] text-xs font-semibold hover:bg-[var(--capy-surface-muted)] whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add E-Wallet</span>
@@ -593,7 +625,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
             {ewalletAccounts.map(renderWalletCardTile)}
           </div>
         )}
@@ -601,11 +633,11 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* Bank Savings & Checking Cards Grid */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Building2 className="w-4 h-4 text-[var(--capy-accent)]" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <Building2 className="w-4 h-4 text-[var(--capy-accent)] shrink-0" />
             <h2 className="text-base font-bold tracking-tight">
-              Bank Savings & Checking ({bankAccounts.length})
+              Bank Savings &amp; Checking ({bankAccounts.length})
             </h2>
             <span className="text-xs font-mono-num text-[var(--capy-text-muted)]">
               · {formatPHP(bankSubtotal)}
@@ -614,7 +646,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           <button
             type="button"
             onClick={() => openCreateModal('bank')}
-            className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] text-xs font-semibold hover:bg-[var(--capy-surface-muted)] whitespace-nowrap"
+            className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] text-xs font-semibold hover:bg-[var(--capy-surface-muted)] whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Bank</span>
@@ -635,7 +667,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
             {bankAccounts.map(renderWalletCardTile)}
           </div>
         )}
@@ -643,17 +675,17 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* Credit Cards & Installments Section */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <CardIcon className="w-4 h-4 text-[var(--capy-accent)]" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <CardIcon className="w-4 h-4 text-[var(--capy-accent)] shrink-0" />
             <h2 className="text-base font-bold tracking-tight">
-              Credit Cards & Installments ({cardSummaries.length})
+              Credit Cards &amp; Installments ({cardSummaries.length})
             </h2>
           </div>
           <button
             type="button"
             onClick={() => openCardModal()}
-            className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
+            className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Credit Card</span>
@@ -676,16 +708,25 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
             {cardSummaries.map((summary) => {
               const { card } = summary;
               const cardColor = card.accentColor || '#3F624D';
+              const dueInfo = getCardDueCountdown(summary.cycleInfo, summary.monthlyDueRemaining);
+              const dueLabel =
+                dueInfo.status === 'paid'
+                  ? 'Settled'
+                  : dueInfo.status === 'overdue'
+                    ? `Overdue ${Math.abs(dueInfo.daysUntilDue)}d`
+                    : dueInfo.daysUntilDue === 0
+                      ? 'Due today'
+                      : `Due in ${dueInfo.daysUntilDue}d`;
               return (
                 <button
                   key={card.id}
                   type="button"
                   onClick={() => setSelectedCardId(card.id)}
-                  className="group text-left rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] overflow-hidden hover:border-[var(--capy-accent)] hover:shadow-md transition-all flex flex-col justify-between"
+                  className="group text-left rounded-3xl glass-surface overflow-hidden hover:border-[var(--capy-accent)] hover:shadow-md transition-all flex flex-col justify-between min-w-0"
                 >
                   {/* Visual Credit Card Face */}
                   <div
@@ -694,7 +735,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       background: `linear-gradient(135deg, ${cardColor} 0%, ${cardColor}dd 100%)`,
                     }}
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
                       <div className="min-w-0">
                         <p className="text-[11px] uppercase tracking-wider text-white/80 font-medium truncate">
                           {card.bankName}
@@ -704,25 +745,25 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       <div className="w-8 h-6 rounded-md border border-white/40 bg-white/20 shrink-0" />
                     </div>
 
-                    <div className="mt-5 flex items-end justify-between gap-2">
-                      <div>
+                    <div className="mt-5 flex flex-wrap items-end justify-between gap-2 min-w-0">
+                      <div className="min-w-0">
                         <p className="text-[11px] text-white/80">Amount Due</p>
-                        <p className="text-xl font-bold font-mono-num tracking-tight">
+                        <p className="text-lg sm:text-xl font-bold font-mono-num tracking-tight break-words">
                           {formatPHP(summary.monthlyDueRemaining)}
                         </p>
                       </div>
-                      <span className="text-xs font-mono-num text-white/90 tracking-wider">
+                      <span className="text-xs font-mono-num text-white/90 tracking-wider shrink-0">
                         •••• {card.last4 || '0000'}
                       </span>
                     </div>
                   </div>
 
                   {/* Compact Card Footer */}
-                  <div className="p-4 space-y-2.5 bg-[var(--capy-surface)]">
-                    <div className="flex items-center justify-between gap-2 text-xs text-[var(--capy-text-muted)]">
-                      <span className="font-mono-num truncate">
+                  <div className="p-4 space-y-2.5 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs text-[var(--capy-text-muted)] min-w-0">
+                      <span className="font-mono-num break-words min-w-0">
                         SOA {formatOrdinalDay(card.soaDay)} → Due {formatOrdinalDay(card.dueDay)}
-                        {card.dueDay < card.soaDay ? ' (next mo)' : ''} · {card.cutoffAssignment}
+                        {card.dueDay < card.soaDay ? ' (next mo)' : ''} · {card.cutoffAssignment} cutoff
                       </span>
                       <span className="inline-flex items-center gap-0.5 font-semibold text-[var(--capy-accent)] group-hover:translate-x-0.5 transition-transform shrink-0">
                         Details <ChevronRight className="w-3.5 h-3.5" />
@@ -737,15 +778,41 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         }}
                       />
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-[var(--capy-text-muted)]">
-                      <span>
+                    {summary.hasMadnessLimit && summary.madnessLimit > 0 && (
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-[var(--capy-text-muted)]">
+                          <span>Madness Limit</span>
+                          <span className="font-mono-num font-semibold text-amber-700 dark:text-amber-400">
+                            {formatPHP(summary.madnessAvailable, true)} avail
+                          </span>
+                        </div>
+                        <div className="h-1 rounded-full bg-[var(--capy-surface-muted)] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-amber-500 transition-all"
+                            style={{ width: `${summary.madnessUtilizationPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-[var(--capy-text-muted)] min-w-0">
+                      <span className="min-w-0">
                         Avail:{' '}
                         <strong className="font-mono-num text-[var(--capy-text)]">
                           {formatPHP(summary.availableCredit, true)}
                         </strong>
                       </span>
-                      <span className="font-mono-num">
-                        {summary.activeInstallments.length} installment
+                      <span
+                        className={`font-semibold shrink-0 ${
+                          dueInfo.status === 'overdue'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : dueInfo.status === 'due_soon'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : dueInfo.status === 'paid'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : ''
+                        }`}
+                      >
+                        {dueLabel} · {summary.activeInstallments.length} plan
                         {summary.activeInstallments.length === 1 ? '' : 's'}
                       </span>
                     </div>
@@ -776,12 +843,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
         return (
           <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4"
+            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
             onClick={(e) => {
               if (e.target === e.currentTarget) setShowCashDetailModal(false);
             }}
           >
-            <div className="w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-5 shadow-2xl">
+            <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in p-5 sm:p-6 space-y-5 text-[var(--capy-text)]">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-11 h-11 rounded-2xl bg-[var(--capy-accent)] text-white flex items-center justify-center shrink-0">
@@ -806,19 +873,19 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-2xl bg-[var(--capy-bg)] border border-[var(--capy-border)] p-4">
-                <div>
+                <div className="min-w-0">
                   <span className="text-[11px] text-[var(--capy-text-muted)] block">Grand Total</span>
-                  <span className="text-xl font-bold font-mono-num">{formatPHP(cashGrandTotal)}</span>
+                  <span className="text-lg sm:text-xl font-bold font-mono-num break-words">{formatPHP(cashGrandTotal)}</span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[11px] text-[var(--capy-text-muted)] block">Cash Deposits</span>
-                  <span className="text-base font-bold font-mono-num text-emerald-700 dark:text-emerald-400">
+                  <span className="text-base font-bold font-mono-num text-emerald-700 dark:text-emerald-400 break-words">
                     +{formatPHP(totalDeposited)}
                   </span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[11px] text-[var(--capy-text-muted)] block">Withdrawn from Banks/Wallets</span>
-                  <span className="text-base font-bold font-mono-num text-[var(--capy-accent)]">
+                  <span className="text-base font-bold font-mono-num text-[var(--capy-accent)] break-words">
                     +{formatPHP(totalWithdrawnIn)}
                   </span>
                 </div>
@@ -899,7 +966,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   <h4 className="text-xs font-semibold text-[var(--capy-text-muted)]">
                     Cash History ({filteredCashTx.length})
                   </h4>
-                  <div className="inline-flex p-1 rounded-xl bg-[var(--capy-surface-muted)]">
+                  <div className="inline-flex flex-wrap p-1 rounded-xl bg-[var(--capy-surface-muted)] gap-1">
                     {(
                       [
                         { id: 'all', label: 'All' },
@@ -912,7 +979,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         key={tab.id}
                         type="button"
                         onClick={() => setCashHistoryFilter(tab.id)}
-                        className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                        className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap ${
                           cashHistoryFilter === tab.id
                             ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
                             : 'text-[var(--capy-text-muted)]'
@@ -974,30 +1041,38 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
         const acc = accounts.find((a) => a.id === selectedAccountId);
         if (!acc) return null;
         const color = getAccountAccentColor(acc);
-        const accTxs = transactions.filter((tx) => tx.sourceId === acc.id);
+        const accTxs = transactions.filter(
+          (tx) => tx.sourceId === acc.id || (tx.type === 'transfer' && tx.targetLabel === acc.name)
+        );
         const totalDeposited = accTxs
-          .filter((tx) => tx.type === 'income')
+          .filter((tx) => tx.type === 'income' || (tx.type === 'transfer' && tx.sourceId !== acc.id))
           .reduce((s, tx) => s + tx.amount, 0);
         const totalWithdrawn = accTxs
           .filter((tx) => tx.category === 'Cash Withdrawal')
           .reduce((s, tx) => s + tx.amount, 0);
         const filteredAccTxs = accTxs.filter((tx) => {
-          if (accountHistoryFilter === 'deposits') return tx.type === 'income';
+          if (accountHistoryFilter === 'deposits') {
+            return tx.type === 'income' || (tx.type === 'transfer' && tx.sourceId !== acc.id);
+          }
           if (accountHistoryFilter === 'withdrawals') return tx.category === 'Cash Withdrawal';
           if (accountHistoryFilter === 'expenses') {
-            return tx.type !== 'income' && tx.category !== 'Cash Withdrawal';
+            return (
+              tx.type !== 'income' &&
+              tx.category !== 'Cash Withdrawal' &&
+              !(tx.type === 'transfer' && tx.sourceId !== acc.id)
+            );
           }
           return true;
         });
 
         return (
           <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4"
+            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
             onClick={(e) => {
               if (e.target === e.currentTarget) setSelectedAccountId(null);
             }}
           >
-            <div className="w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-5 shadow-2xl">
+            <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in p-5 sm:p-6 space-y-5 text-[var(--capy-text)]">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3.5 min-w-0">
                   <div
@@ -1025,19 +1100,19 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-2xl bg-[var(--capy-bg)] border border-[var(--capy-border)] p-4">
-                <div>
+                <div className="min-w-0">
                   <span className="text-[11px] text-[var(--capy-text-muted)] block">Current Balance</span>
-                  <span className="text-xl font-bold font-mono-num">{formatPHP(acc.balance)}</span>
+                  <span className="text-lg sm:text-xl font-bold font-mono-num break-words">{formatPHP(acc.balance)}</span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[11px] text-[var(--capy-text-muted)] block">Total Deposited</span>
-                  <span className="text-base font-bold font-mono-num text-emerald-700 dark:text-emerald-400">
+                  <span className="text-base font-bold font-mono-num text-emerald-700 dark:text-emerald-400 break-words">
                     +{formatPHP(totalDeposited)}
                   </span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[11px] text-[var(--capy-text-muted)] block">Total Withdrawn</span>
-                  <span className="text-base font-bold font-mono-num text-[var(--capy-accent)]">
+                  <span className="text-base font-bold font-mono-num text-[var(--capy-accent)] break-words">
                     -{formatPHP(totalWithdrawn)}
                   </span>
                 </div>
@@ -1069,6 +1144,19 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   <ArrowDownToLine className="w-3.5 h-3.5" />
                   <span>Withdraw to Cash</span>
                 </button>
+                {onOpenTransfer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAccountId(null);
+                      onOpenTransfer(acc.id);
+                    }}
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] text-xs font-semibold text-sky-700 dark:text-sky-400 hover:bg-[var(--capy-surface-muted)]"
+                  >
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                    <span>Transfer</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1099,7 +1187,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   <h4 className="text-xs font-semibold text-[var(--capy-text-muted)]">
                     Withdraw & Deposit History ({filteredAccTxs.length})
                   </h4>
-                  <div className="inline-flex p-1 rounded-xl bg-[var(--capy-surface-muted)]">
+                  <div className="inline-flex flex-wrap p-1 rounded-xl bg-[var(--capy-surface-muted)] gap-1">
                     {(
                       [
                         { id: 'all', label: 'All' },
@@ -1132,6 +1220,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   <div className="divide-y divide-[var(--capy-border)] border border-[var(--capy-border)] rounded-2xl px-4">
                     {filteredAccTxs.map((tx) => {
                       const isDeposit = tx.type === 'income';
+                      const isTransfer = tx.type === 'transfer';
+                      const isIncomingTransfer = isTransfer && tx.sourceId !== acc.id;
                       const isWithdrawal = tx.category === 'Cash Withdrawal';
                       return (
                         <div key={tx.id} className="py-3 flex items-center justify-between gap-3 text-xs">
@@ -1139,25 +1229,36 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                             <p className="font-semibold truncate">
                               {isDeposit
                                 ? `Deposit · ${tx.merchant}`
-                                : isWithdrawal
-                                  ? `Withdraw · ${tx.merchant}`
-                                  : tx.merchant}
+                                : isTransfer
+                                  ? isIncomingTransfer
+                                    ? `Transfer from ${tx.sourceLabel}`
+                                    : `Transfer to ${tx.targetLabel || tx.merchant}`
+                                  : isWithdrawal
+                                    ? `Withdraw · ${tx.merchant}`
+                                    : tx.merchant}
                             </p>
                             <p className="text-[var(--capy-text-muted)] truncate">
                               {tx.dateISO.replace('T', ' ')} · {tx.category}
+                              {tx.fee && !isIncomingTransfer ? ` · Fee ${formatPHP(tx.fee)}` : ''}
                               {tx.notes ? ` · ${tx.notes}` : ''}
                             </p>
                           </div>
                           <span
                             className={`font-mono-num font-bold shrink-0 ${
-                              isDeposit
+                              isDeposit || isIncomingTransfer
                                 ? 'text-emerald-700 dark:text-emerald-400'
-                                : isWithdrawal
-                                  ? 'text-[var(--capy-accent)]'
-                                  : ''
+                                : isTransfer
+                                  ? 'text-sky-700 dark:text-sky-400'
+                                  : isWithdrawal
+                                    ? 'text-[var(--capy-accent)]'
+                                    : ''
                             }`}
                           >
-                            {isDeposit ? '+' : isWithdrawal ? '⇄ -' : '-'}
+                            {isDeposit || isIncomingTransfer
+                              ? '+'
+                              : isWithdrawal || isTransfer
+                                ? '⇄ -'
+                                : '-'}
                             {formatPHP(tx.amount)}
                           </span>
                         </div>
@@ -1174,12 +1275,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       {/* Salary & Payday Schedule Modal Window */}
       {showCutoffModal && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4"
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowCutoffModal(false);
           }}
         >
-          <div className="w-full sm:max-w-4xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-5 shadow-2xl">
+          <div className="w-full max-w-4xl max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in p-5 sm:p-6 space-y-5 text-[var(--capy-text)]">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-[var(--capy-accent-soft)] flex items-center justify-center shrink-0">
@@ -1465,14 +1566,23 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
         const summary = cardSummaries.find((s) => s.card.id === selectedCardId);
         if (!summary) return null;
         const { card } = summary;
+        const dueInfo = getCardDueCountdown(summary.cycleInfo, summary.monthlyDueRemaining);
+        const dueReminderText =
+          dueInfo.status === 'paid'
+            ? 'Statement settled for this cycle'
+            : dueInfo.status === 'overdue'
+              ? `Statement overdue by ${Math.abs(dueInfo.daysUntilDue)} day(s)`
+              : dueInfo.daysUntilDue === 0
+                ? 'Statement due today'
+                : `Statement due in ${dueInfo.daysUntilDue} day(s)`;
         return (
           <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4"
+            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
             onClick={(e) => {
               if (e.target === e.currentTarget) setSelectedCardId(null);
             }}
           >
-            <div className="w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-5 shadow-2xl">
+            <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in p-5 sm:p-6 space-y-5 text-[var(--capy-text)]">
               {/* Header */}
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3.5 min-w-0">
@@ -1490,10 +1600,23 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       SOA {formatShortDate(summary.cycleInfo.soaDateISO)} → Due{' '}
                       {formatShortDate(summary.cycleInfo.dueDateISO)}
                       {summary.cycleInfo.dueIsNextMonth ? ' (next mo)' : ''} · Plan Pay{' '}
-                      {formatShortDate(summary.cycleInfo.plannedPayDateISO)} ({card.cutoffAssignment})
+                      {formatShortDate(summary.cycleInfo.plannedPayDateISO)}
                     </p>
                     <p className="text-[11px] text-[var(--capy-text-muted)] font-mono-num">
-                      Limit {formatPHP(card.totalLimit)} · Next SOA {formatShortDate(summary.cycleInfo.nextSoaDateISO)}
+                      Pay Cutoff: <strong className="text-[var(--capy-text)]">{card.cutoffAssignment} Payday</strong> · Regular Limit {formatPHP(card.totalLimit)} · Next SOA {formatShortDate(summary.cycleInfo.nextSoaDateISO)}
+                    </p>
+                    <p
+                      className={`text-xs font-semibold mt-1 ${
+                        dueInfo.status === 'overdue'
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : dueInfo.status === 'due_soon'
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : dueInfo.status === 'paid'
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : 'text-[var(--capy-text-muted)]'
+                      }`}
+                    >
+                      {dueReminderText}
                     </p>
                   </div>
                 </div>
@@ -1507,24 +1630,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </button>
               </div>
 
-              {/* Actions & Cutoff Toggle */}
+              {/* Actions */}
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex p-1 rounded-xl bg-[var(--capy-surface-muted)]">
-                  {(['15th', '30th'] as CutoffCycle[]).map((cycle) => (
-                    <button
-                      key={cycle}
-                      type="button"
-                      onClick={() => updateCardCutoff(card.id, cycle)}
-                      className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                        card.cutoffAssignment === cycle
-                          ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                          : 'text-[var(--capy-text-muted)]'
-                      }`}
-                    >
-                      {cycle} Payday
-                    </button>
-                  ))}
-                </div>
 
                 <button
                   type="button"
@@ -1588,53 +1695,81 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </div>
 
               {/* Statement & Limit Breakdown */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-2xl bg-[var(--capy-bg)] border border-[var(--capy-border)] p-4">
-                <div>
+              <div className="grid grid-cols-1 min-[400px]:grid-cols-2 sm:grid-cols-4 gap-3 rounded-2xl bg-[var(--capy-bg)] border border-[var(--capy-border)] p-4">
+                <div className="min-w-0">
                   <span className="text-[11px] text-[var(--capy-text-muted)] block">Available Credit</span>
-                  <span className="text-base font-bold font-mono-num">{formatPHP(summary.availableCredit)}</span>
+                  <span className="text-base font-bold font-mono-num break-words">{formatPHP(summary.availableCredit)}</span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[11px] text-[var(--capy-text-muted)] block">Total Statement Due</span>
-                  <span className="text-base font-bold font-mono-num">{formatPHP(summary.monthlyDueRemaining)}</span>
+                  <span className="text-base font-bold font-mono-num break-words">{formatPHP(summary.monthlyDueRemaining)}</span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[11px] text-[var(--capy-text-muted)] block">My Share</span>
-                  <span className="text-base font-bold font-mono-num text-rose-700 dark:text-rose-400">
+                  <span className="text-base font-bold font-mono-num text-rose-700 dark:text-rose-400 break-words">
                     {formatPHP(summary.myShareDue)}
                   </span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-[11px] text-[var(--capy-text-muted)] block">Others’ Share</span>
-                  <span className="text-base font-bold font-mono-num text-emerald-700 dark:text-emerald-400">
+                  <span className="text-base font-bold font-mono-num text-emerald-700 dark:text-emerald-400 break-words">
                     {formatPHP(summary.othersShareDue)}
                   </span>
                 </div>
               </div>
 
               {/* Utilization Progress */}
-              <div className="space-y-1">
-                <div className="flex flex-wrap justify-between gap-2 text-xs text-[var(--capy-text-muted)]">
-                  <span>
-                    Installments Principal:{' '}
-                    <strong className="font-mono-num text-[var(--capy-text)]">
-                      {formatPHP(summary.remainingInstallmentPrincipal)}
-                    </strong>{' '}
-                    · Unbilled Charges:{' '}
-                    <strong className="font-mono-num text-[var(--capy-text)]">
-                      {formatPHP(summary.unbilledChargesTotal)}
-                    </strong>
-                  </span>
-                  <span className="font-mono-num">{summary.utilizationPct.toFixed(1)}% used</span>
+              <div className="space-y-2.5">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap justify-between gap-2 text-xs text-[var(--capy-text-muted)]">
+                    <span>
+                      Installments Principal:{' '}
+                      <strong className="font-mono-num text-[var(--capy-text)]">
+                        {formatPHP(summary.remainingInstallmentPrincipal)}
+                      </strong>{' '}
+                      · Unbilled Charges:{' '}
+                      <strong className="font-mono-num text-[var(--capy-text)]">
+                        {formatPHP(summary.unbilledChargesTotal)}
+                      </strong>
+                    </span>
+                    <span className="font-mono-num">{summary.utilizationPct.toFixed(1)}% used</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-[var(--capy-surface-muted)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${summary.utilizationPct}%`,
+                        backgroundColor: summary.utilizationPct > 80 ? '#DC2626' : card.accentColor || '#3F624D',
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="h-2 rounded-full bg-[var(--capy-surface-muted)] overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{
-                      width: `${summary.utilizationPct}%`,
-                      backgroundColor: summary.utilizationPct > 80 ? '#DC2626' : card.accentColor || '#3F624D',
-                    }}
-                  />
-                </div>
+
+                {summary.hasMadnessLimit && summary.madnessLimit > 0 && (
+                  <div className="space-y-1 pt-1 border-t border-[var(--capy-border)]">
+                    <div className="flex flex-wrap justify-between gap-2 text-xs text-[var(--capy-text-muted)]">
+                      <span>
+                        Madness Limit: Used{' '}
+                        <strong className="font-mono-num text-[var(--capy-text)]">
+                          {formatPHP(summary.madnessUsed)}
+                        </strong>{' '}
+                        of{' '}
+                        <strong className="font-mono-num text-[var(--capy-text)]">
+                          {formatPHP(summary.madnessLimit)}
+                        </strong>
+                      </span>
+                      <span className="font-mono-num font-semibold text-amber-700 dark:text-amber-400">
+                        {formatPHP(summary.madnessAvailable)} avail ({summary.madnessUtilizationPct.toFixed(1)}% used)
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[var(--capy-surface-muted)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-amber-500 transition-all"
+                        style={{ width: `${summary.madnessUtilizationPct}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Ongoing Installments */}
@@ -1820,8 +1955,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* Account Add / Edit Modal */}
       {showAccountModal && (
-        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4">
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowAccountModal(false);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in p-5 sm:p-6 space-y-4 text-[var(--capy-text)]">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">{editingAccount ? 'Edit Account' : 'Add Wallet / Bank'}</h3>
               <button
@@ -1883,8 +2023,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </datalist>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                     Current Balance (₱)
                   </label>
@@ -1898,7 +2038,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                     Last 4 Digits (opt.)
                   </label>
@@ -1936,8 +2076,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* Credit Card Add / Edit Modal */}
       {showCardModal && (
-        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4">
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowCardModal(false);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in p-5 sm:p-6 space-y-4 text-[var(--capy-text)]">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">{editingCard ? 'Edit Credit Card' : 'Add Credit Card'}</h3>
               <button
@@ -1949,8 +2094,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </button>
             </div>
             <form onSubmit={handleSaveCard} className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Bank</label>
                   <input
                     type="text"
@@ -1962,7 +2107,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Card Name</label>
                   <input
                     type="text"
@@ -1975,8 +2120,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Total Limit (₱)</label>
                   <input
                     type="number"
@@ -1987,7 +2132,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Last 4 Digits</label>
                   <input
                     type="text"
@@ -1999,8 +2144,41 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+
+              <div className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] p-3 space-y-2.5">
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <div>
+                    <p className="text-xs font-semibold">Enable Madness Limit</p>
+                    <p className="text-[11px] text-[var(--capy-text-muted)]">
+                      Track a secondary bonus credit limit separately from the regular limit
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={hasMadnessLimit}
+                    onChange={(e) => setHasMadnessLimit(e.target.checked)}
+                    className="w-4 h-4 accent-[var(--capy-accent)] rounded shrink-0"
+                  />
+                </label>
+                {hasMadnessLimit && (
+                  <div>
+                    <label className="block text-[11px] font-medium text-[var(--capy-text-muted)] mb-1">
+                      Madness Limit Amount (₱)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="100"
+                      value={madnessLimit}
+                      onChange={(e) => setMadnessLimit(e.target.value)}
+                      placeholder="e.g. 50000"
+                      className="w-full min-h-[40px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 text-sm font-mono-num"
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">SOA Day (1-31)</label>
                   <input
                     type="number"
@@ -2012,7 +2190,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Due Day (1-31)</label>
                   <input
                     type="number"
@@ -2025,8 +2203,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Salary Schedule</label>
                   <select
                     value={cutoffAssignment}
@@ -2037,7 +2215,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     <option value="30th">30th Payday</option>
                   </select>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Card Color</label>
                   <input
                     type="color"
@@ -2086,8 +2264,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* Installment & Cash Advance Modal (up to 60 months) */}
       {showInstModal && (
-        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4">
-          <div className="w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowInstModal(false);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in p-5 sm:p-6 space-y-4 text-[var(--capy-text)]">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">
                 {installmentKind === 'cash_advance' ? 'Credit Cash Advance' : 'Add Installment Plan'}
@@ -2169,8 +2352,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                     {installmentKind === 'cash_advance' ? 'Cash Advance Amount (₱)' : 'Total Amount (₱)'}
                   </label>
@@ -2188,7 +2371,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Monthly Amort (₱)</label>
                   <input
                     type="number"
@@ -2202,35 +2385,59 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-medium text-[var(--capy-text-muted)]">
-                  Term Duration (up to 60 months)
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {INSTALLMENT_TERM_PRESETS.map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => {
-                        setTotalTerms(String(n));
-                        if (totalAmount) {
-                          setMonthlyAmort(((parseFloat(totalAmount) || 0) / n).toFixed(2));
-                        }
-                      }}
-                      className={`min-h-[30px] px-2.5 rounded-lg text-xs font-mono-num font-semibold border transition-colors ${
-                        parseInt(totalTerms, 10) === n
-                          ? 'bg-[var(--capy-accent)] text-white border-[var(--capy-accent)]'
-                          : 'border-[var(--capy-border)] bg-[var(--capy-bg)] text-[var(--capy-text)]'
-                      }`}
+              {(() => {
+                const targetInstCard = creditCards.find((c) => c.id === instCardId);
+                return targetInstCard?.hasMadnessLimit && (targetInstCard.madnessLimit ?? 0) > 0 ? (
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                      Credit Limit Bucket ({targetInstCard.bankName})
+                    </label>
+                    <select
+                      value={limitScope}
+                      onChange={(e) => setLimitScope(e.target.value as LimitScope)}
+                      className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
                     >
-                      {n}m
-                    </button>
+                      <option value="regular">Regular Credit Limit</option>
+                      <option value="madness">Madness Limit (Bonus Limit)</option>
+                    </select>
+                  </div>
+                ) : null;
+              })()}
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                  Installment Term Preset
+                </label>
+                <select
+                  value={
+                    INSTALLMENT_TERM_PRESETS.includes(
+                      (parseInt(totalTerms, 10) || 0) as (typeof INSTALLMENT_TERM_PRESETS)[number]
+                    )
+                      ? totalTerms
+                      : ''
+                  }
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setTotalTerms(e.target.value);
+                      const n = parseInt(e.target.value, 10) || 1;
+                      if (totalAmount) {
+                        setMonthlyAmort(((parseFloat(totalAmount) || 0) / n).toFixed(2));
+                      }
+                    }
+                  }}
+                  className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
+                >
+                  <option value="">Custom months ({totalTerms || 1} mos)</option>
+                  {INSTALLMENT_TERM_PRESETS.map((n) => (
+                    <option key={n} value={n}>
+                      {n} months
+                    </option>
                   ))}
-                </div>
+                </select>
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                     Months (1-60)
                   </label>
@@ -2251,7 +2458,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Paid Terms</label>
                   <input
                     type="number"
@@ -2262,7 +2469,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Payday</label>
                   <select
                     value={cutoffOverride}
@@ -2276,14 +2483,27 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Start Date</label>
-                <input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Purchase Date</label>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                    First Payment Date
+                  </label>
+                  <input
+                    type="date"
+                    value={firstPaymentDate}
+                    onChange={(e) => setFirstPaymentDate(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
+                  />
+                </div>
               </div>
 
               {installmentKind === 'cash_advance' && (
@@ -2363,8 +2583,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* Pay Statement Modal */}
       {payModalCardId && (
-        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4">
-          <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPayModalCardId(null);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in p-5 sm:p-6 space-y-4 text-[var(--capy-text)]">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Pay Credit Card Statement</h3>
               <button

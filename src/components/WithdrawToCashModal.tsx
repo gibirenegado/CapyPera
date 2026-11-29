@@ -39,6 +39,7 @@ export const WithdrawToCashModal: React.FC<WithdrawToCashModalProps> = ({
   const [fromAccountId, setFromAccountId] = useState('');
   const [toCashAccountId, setToCashAccountId] = useState('');
   const [amount, setAmount] = useState('');
+  const [fee, setFee] = useState('');
   const [notes, setNotes] = useState('');
   const [dateISO, setDateISO] = useState(() => getNowDateTimeLocal());
   const [saving, setSaving] = useState(false);
@@ -52,6 +53,7 @@ export const WithdrawToCashModal: React.FC<WithdrawToCashModalProps> = ({
     setFromAccountId(matchedInitial?.id || sourceAccounts[0]?.id || '');
     setToCashAccountId(cashAccounts[0]?.id || '');
     setAmount('');
+    setFee('');
     setNotes('');
     setDateISO(getNowDateTimeLocal());
     setError(null);
@@ -62,6 +64,8 @@ export const WithdrawToCashModal: React.FC<WithdrawToCashModalProps> = ({
   const selectedSource = sourceAccounts.find((a) => a.id === fromAccountId) || sourceAccounts[0];
   const selectedCash = cashAccounts.find((a) => a.id === toCashAccountId) || cashAccounts[0];
   const parsedAmt = parseFloat(amount) || 0;
+  const parsedFee = Math.max(0, parseFloat(fee) || 0);
+  const totalDeducted = parsedAmt + parsedFee;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,6 +84,7 @@ export const WithdrawToCashModal: React.FC<WithdrawToCashModalProps> = ({
         fromAccountId: selectedSource.id,
         toCashAccountId: selectedCash?.id,
         amount: parsedAmt,
+        fee: parsedFee,
         notes,
         dateISO,
       });
@@ -93,20 +98,20 @@ export const WithdrawToCashModal: React.FC<WithdrawToCashModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] text-[var(--capy-text)] p-5 sm:p-6 space-y-4 shadow-2xl">
+      <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[var(--capy-accent-soft)] flex items-center justify-center shrink-0">
-              <Banknote className="w-4 h-4 text-[var(--capy-accent)]" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-[var(--capy-accent-soft)] flex items-center justify-center shrink-0">
+              <Banknote className="w-5 h-5 text-[var(--capy-accent)]" />
             </div>
-            <div>
-              <h3 className="text-lg font-bold tracking-tight">Withdraw to Cash on Hand</h3>
-              <p className="text-xs text-[var(--capy-text-muted)]">
+            <div className="min-w-0">
+              <h3 className="text-lg font-bold tracking-tight leading-tight">Withdraw to Cash on Hand</h3>
+              <p className="text-xs text-[var(--capy-text-muted)] truncate">
                 Transfer funds from E-Wallet or Bank into physical cash
               </p>
             </div>
@@ -115,7 +120,7 @@ export const WithdrawToCashModal: React.FC<WithdrawToCashModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close withdraw modal"
-            className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]"
+            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl hover:bg-[var(--capy-surface-muted)] shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -124,114 +129,140 @@ export const WithdrawToCashModal: React.FC<WithdrawToCashModalProps> = ({
         {sourceAccounts.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-[var(--capy-border)] p-5 text-center space-y-2">
             <p className="text-xs text-[var(--capy-text-muted)]">
-              No E-Wallets or Bank accounts available yet. Add one in Wallets & Cards first.
+              No E-Wallets or Bank accounts available yet. Add one in Wallets &amp; Cards first.
             </p>
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[38px] px-4 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold"
+              className="min-h-[40px] px-4 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold"
             >
               Got it
             </button>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-3.5">
-            <div>
-              <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
-                Withdraw From (E-Wallet / Bank)
-              </label>
-              <select
-                value={selectedSource?.id || ''}
-                onChange={(e) => setFromAccountId(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
-              >
-                {sourceAccounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.name} ({acc.type === 'ewallet' ? 'E-Wallet' : 'Bank'}) · {formatPHP(acc.balance)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
-                Deposit To (Cash on Hand)
-              </label>
-              {cashAccounts.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                  Withdraw From
+                </label>
                 <select
-                  value={selectedCash?.id || ''}
-                  onChange={(e) => setToCashAccountId(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
+                  value={selectedSource?.id || ''}
+                  onChange={(e) => setFromAccountId(e.target.value)}
+                  className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
                 >
-                  {cashAccounts.map((acc) => (
+                  {sourceAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
-                      {acc.name} · {formatPHP(acc.balance)}
+                      {acc.name} ({acc.type === 'ewallet' ? 'E-Wallet' : 'Bank'}) · {formatPHP(acc.balance)}
                     </option>
                   ))}
                 </select>
-              ) : (
-                <div className="rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 py-2.5 text-xs text-[var(--capy-text-muted)]">
-                  A new <strong className="text-[var(--capy-text)]">Cash on Hand</strong> wallet will be created automatically.
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] p-3.5 space-y-2.5">
-              <label className="block text-xs font-medium text-[var(--capy-text-muted)]">
-                Withdrawal Amount (PHP)
-              </label>
-              <div className="flex items-center gap-2">
-                <span className="text-2xl font-bold text-[var(--capy-accent)]">₱</span>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required
-                  autoFocus
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  placeholder="0.00"
-                  className="w-full bg-transparent text-2xl font-bold font-mono-num focus:outline-none"
-                />
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {QUICK_AMOUNTS.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => setAmount(String(preset))}
-                    className="min-h-[30px] px-2.5 rounded-lg border border-[var(--capy-border)] bg-[var(--capy-surface)] text-[11px] font-semibold font-mono-num hover:bg-[var(--capy-surface-muted)]"
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                  Deposit To (Cash)
+                </label>
+                {cashAccounts.length > 0 ? (
+                  <select
+                    value={selectedCash?.id || ''}
+                    onChange={(e) => setToCashAccountId(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
                   >
-                    ₱{preset.toLocaleString('en-PH')}
-                  </button>
-                ))}
-                {selectedSource && selectedSource.balance > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setAmount(String(selectedSource.balance))}
-                    className="min-h-[30px] px-2.5 rounded-lg border border-[var(--capy-border)] bg-[var(--capy-surface)] text-[11px] font-semibold hover:bg-[var(--capy-surface-muted)]"
-                  >
-                    Max
-                  </button>
+                    {cashAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.name} · {formatPHP(acc.balance)}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className="min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 flex items-center text-xs text-[var(--capy-text-muted)]">
+                    Auto-creates <strong className="ml-1 text-[var(--capy-text)]">Cash on Hand</strong>
+                  </div>
                 )}
               </div>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                  Withdrawal Amount (₱)
+                </label>
+                <div className="flex items-center gap-2 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 min-h-[44px]">
+                  <span className="text-base font-bold text-[var(--capy-accent)]">₱</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    autoFocus
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full bg-transparent text-base font-bold font-mono-num focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                  Withdrawal / ATM Fee (₱, optional)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={fee}
+                  onChange={(e) => setFee(e.target.value)}
+                  placeholder="0.00 (e.g. ₱18 ATM fee)"
+                  className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                Quick Amount Preset
+              </label>
+              <select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) setAmount(e.target.value);
+                }}
+                className="w-full min-h-[40px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-xs font-medium"
+              >
+                <option value="">Select quick preset amount (optional)...</option>
+                {QUICK_AMOUNTS.map((preset) => (
+                  <option key={preset} value={String(preset)}>
+                    ₱{preset.toLocaleString('en-PH')}
+                  </option>
+                ))}
+                {selectedSource && selectedSource.balance > 0 && (
+                  <option value={String(selectedSource.balance)}>
+                    Max Available ({formatPHP(selectedSource.balance)})
+                  </option>
+                )}
+              </select>
+            </div>
+
             {selectedSource && parsedAmt > 0 && (
-              <div className="rounded-xl border border-[var(--capy-border)] bg-[var(--capy-accent-soft)]/50 px-3.5 py-2.5 text-xs space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--capy-text-muted)] truncate">{selectedSource.name}</span>
-                  <span className="font-mono-num font-semibold flex items-center gap-1 shrink-0">
+              <div className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-accent-soft)]/50 px-3.5 py-2.5 text-xs space-y-1.5 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 min-w-0">
+                  <span className="text-[var(--capy-text-muted)] break-words">
+                    {selectedSource.name}
+                    {parsedFee > 0 ? ` (incl. ₱${parsedFee.toFixed(2)} fee)` : ''}
+                  </span>
+                  <span className="font-mono-num font-semibold flex flex-wrap items-center gap-1 shrink-0">
                     {formatPHP(selectedSource.balance)}
                     <ArrowRight className="w-3 h-3" />
-                    {formatPHP(selectedSource.balance - parsedAmt)}
+                    {formatPHP(selectedSource.balance - totalDeducted)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[var(--capy-text-muted)] truncate">
+                <div className="flex flex-wrap items-center justify-between gap-1.5 min-w-0">
+                  <span className="text-[var(--capy-text-muted)] break-words">
                     {selectedCash?.name || 'Cash on Hand'}
                   </span>
-                  <span className="font-mono-num font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1 shrink-0">
+                  <span className="font-mono-num font-semibold text-emerald-700 dark:text-emerald-400 flex flex-wrap items-center gap-1 shrink-0">
                     {formatPHP(selectedCash?.balance ?? 0)}
                     <ArrowRight className="w-3 h-3" />
                     {formatPHP((selectedCash?.balance ?? 0) + parsedAmt)}
@@ -243,7 +274,7 @@ export const WithdrawToCashModal: React.FC<WithdrawToCashModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
-                  Date & Time
+                  Date &amp; Time
                 </label>
                 <input
                   type="datetime-local"
@@ -277,14 +308,14 @@ export const WithdrawToCashModal: React.FC<WithdrawToCashModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="flex-1 min-h-[44px] rounded-xl border border-[var(--capy-border)] text-sm font-medium hover:bg-[var(--capy-surface-muted)]"
+                className="flex-1 min-h-[44px] rounded-xl border border-[var(--capy-border)] text-sm font-medium hover:bg-[var(--capy-surface-muted)] whitespace-nowrap"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="flex-[2] min-h-[44px] rounded-xl bg-[var(--capy-accent)] text-white text-sm font-semibold hover:opacity-90 disabled:opacity-60"
+                className="flex-[2] min-h-[44px] rounded-xl bg-[var(--capy-accent)] text-white text-sm font-semibold hover:opacity-90 disabled:opacity-60 whitespace-nowrap"
               >
                 {saving ? 'Withdrawing...' : 'Withdraw to Cash'}
               </button>

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
-  AlertCircle,
   ArrowDownToLine,
+  ArrowLeftRight,
   ArrowUpRight,
   CalendarClock,
   CheckCircle2,
@@ -11,7 +11,6 @@ import {
   HandCoins,
   History,
   Plus,
-  ShoppingBag,
   Trash2,
   Wallet,
   X,
@@ -41,16 +40,18 @@ import {
   formatOrdinalDay,
   formatPHP,
   formatShortDate,
+  getCardDueCountdown,
   getCurrentMonthKey,
   inferUpcomingCutoff,
   shiftMonthKey,
 } from '../lib/financeMath';
-import type { ActiveTab, CutoffCycle } from '../types/finance';
+import type { ActiveTab, CutoffCycle, ExpensesSubTab } from '../types/finance';
 
 interface DashboardViewProps {
-  onNavigate: (tab: ActiveTab) => void;
+  onNavigate: (tab: ActiveTab, subTab?: ExpensesSubTab) => void;
   onQuickAdd: () => void;
   onOpenDeposit: (accountId?: string) => void;
+  onOpenTransfer?: (fromId?: string) => void;
 }
 
 const CHART_COLORS = ['#3F624D', '#D97706', '#2563EB', '#8B5CF6', '#DC2626', '#0D9488'];
@@ -59,6 +60,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
   onQuickAdd,
   onOpenDeposit,
+  onOpenTransfer,
 }) => {
   const {
     workspace,
@@ -130,7 +132,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const categoryData = useMemo(() => {
     const map = new Map<string, number>();
     for (const tx of transactions) {
-      if (tx.type === 'income' || tx.type === 'payment') continue;
+      if (tx.type === 'income' || tx.type === 'payment' || tx.type === 'transfer') continue;
       if (tx.dateISO.slice(0, 7) !== curMonth) continue;
       map.set(tx.category, (map.get(tx.category) || 0) + tx.amount);
     }
@@ -152,7 +154,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     platforms.forEach((p) => map.set(p, 0));
 
     for (const tx of transactions) {
-      if (tx.type === 'income' || tx.type === 'payment') continue;
+      if (tx.type === 'income' || tx.type === 'payment' || tx.type === 'transfer') continue;
       if (tx.platform && tx.platform !== 'In-Store') {
         map.set(tx.platform, (map.get(tx.platform) || 0) + tx.amount);
       }
@@ -184,10 +186,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const recentTransactions = transactions.slice(0, 8);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-16">
       {/* Sample Data Banner */}
       {workspace.hasSampleData && (
-        <div className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="rounded-2xl glass-surface px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="text-xs sm:text-sm text-[var(--capy-text-muted)]">
             <strong className="text-[var(--capy-text)]">Demo data loaded</strong> · Showing Philippine sample accounts, BPI/UnionBank/RCBC cards, installments, and pautang so you can explore right away.
           </div>
@@ -210,68 +212,34 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       )}
 
-      {/* Overdue Pautang Alert */}
-      {pautangTotals.overdueCount > 0 && (
-        <button
-          type="button"
-          onClick={() => onNavigate('bills')}
-          className="w-full text-left rounded-2xl border border-amber-300 dark:border-amber-700/70 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-3 flex items-center justify-between gap-3 hover:opacity-95 transition-opacity"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-amber-900 dark:text-amber-200 truncate">
-                {pautangTotals.overdueCount} overdue pautang receivable ({formatPHP(pautangTotals.overdue)})
-              </p>
-              <p className="text-xs text-amber-800/80 dark:text-amber-300/80">
-                Tap to follow up or record partial/full payment.
-              </p>
-            </div>
-          </div>
-          <ArrowUpRight className="w-4 h-4 text-amber-700 dark:text-amber-300 shrink-0" />
-        </button>
-      )}
-
-      {/* Overdue Borrowed Money Alert */}
-      {borrowedTotals.overdueCount > 0 && (
-        <button
-          type="button"
-          onClick={() => onNavigate('bills')}
-          className="w-full text-left rounded-2xl border border-rose-300 dark:border-rose-700/70 bg-rose-50/70 dark:bg-rose-950/30 px-4 py-3 flex items-center justify-between gap-3 hover:opacity-95 transition-opacity"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-rose-900 dark:text-rose-200 truncate">
-                {borrowedTotals.overdueCount} overdue borrowed repayment ({formatPHP(borrowedTotals.overdue)})
-              </p>
-              <p className="text-xs text-rose-800/80 dark:text-rose-300/80">
-                Tap to open Bills & Borrowed ledger and record repayment.
-              </p>
-            </div>
-          </div>
-          <ArrowUpRight className="w-4 h-4 text-rose-700 dark:text-rose-300 shrink-0" />
-        </button>
-      )}
-
       {/* Top KPI Grid: Dominant Net Liquid Cash + Secondary Metrics */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-5 rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 flex flex-col justify-between gap-4">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-            <div>
-              <p className="text-xs font-medium text-[var(--capy-text-muted)]">Net Liquid Cash</p>
-              <p className="mt-1 text-3xl sm:text-4xl font-bold tracking-tight font-mono-num">
-                {formatPHP(netLiquidCash)}
-              </p>
-              <p className="mt-1 text-xs text-[var(--capy-text-muted)]">
-                Cash on hand · E-Wallets · Bank savings ({accounts.length} accounts)
-              </p>
+        <div className="lg:col-span-5 rounded-3xl glass-surface p-5 sm:p-6 flex flex-col justify-between gap-4 min-w-0">
+          <div className="flex flex-col gap-3 min-w-0">
+            <div className="flex items-start justify-between gap-2 min-w-0">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-[var(--capy-text-muted)]">Net Liquid Cash</p>
+                <p className="mt-1 text-2xl min-[380px]:text-3xl sm:text-4xl font-bold tracking-tight font-mono-num break-words">
+                  {formatPHP(netLiquidCash)}
+                </p>
+                <p className="mt-1 text-xs text-[var(--capy-text-muted)]">
+                  Cash on hand · E-Wallets · Bank savings ({accounts.length} accounts)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('wallets')}
+                aria-label="Manage wallets and cards"
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] hover:opacity-85 shrink-0"
+              >
+                <Wallet className="w-4 h-4" />
+              </button>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0 pt-1 sm:pt-0">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => onOpenDeposit()}
-                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
+                className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
               >
                 <ArrowUpRight className="w-3.5 h-3.5" />
                 <span>Deposit</span>
@@ -279,51 +247,53 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowWithdrawModal(true)}
-                className="min-h-[36px] inline-flex items-center gap-1 px-2.5 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] text-xs font-semibold text-[var(--capy-accent)] hover:bg-[var(--capy-surface-muted)] whitespace-nowrap"
+                className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] text-xs font-semibold text-[var(--capy-accent)] hover:bg-[var(--capy-surface-muted)] whitespace-nowrap"
               >
                 <ArrowDownToLine className="w-3.5 h-3.5" />
                 <span>Withdraw</span>
               </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('wallets')}
-                aria-label="Manage wallets and cards"
-                className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] hover:opacity-85"
-              >
-                <Wallet className="w-4 h-4" />
-              </button>
+              {onOpenTransfer && (
+                <button
+                  type="button"
+                  onClick={() => onOpenTransfer()}
+                  className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] text-xs font-semibold text-sky-700 dark:text-sky-400 hover:bg-[var(--capy-surface-muted)] whitespace-nowrap"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                  <span>Transfer</span>
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 pt-3 border-t border-[var(--capy-border)] text-xs">
-            <div>
+          <div className="grid grid-cols-1 min-[440px]:grid-cols-3 gap-2.5 pt-3 border-t border-[var(--capy-border)] text-xs">
+            <div className="min-w-0">
               <span className="text-[var(--capy-text-muted)] block">Cash</span>
-              <span className="font-semibold font-mono-num">
+              <span className="font-semibold font-mono-num break-words">
                 {formatPHP(accounts.filter((a) => a.type === 'cash').reduce((s, a) => s + a.balance, 0))}
               </span>
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-[var(--capy-text-muted)] block">E-Wallets</span>
-              <span className="font-semibold font-mono-num">
+              <span className="font-semibold font-mono-num break-words">
                 {formatPHP(accounts.filter((a) => a.type === 'ewallet').reduce((s, a) => s + a.balance, 0))}
               </span>
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-[var(--capy-text-muted)] block">Banks</span>
-              <span className="font-semibold font-mono-num">
+              <span className="font-semibold font-mono-num break-words">
                 {formatPHP(accounts.filter((a) => a.type === 'bank').reduce((s, a) => s + a.balance, 0))}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4 min-w-0">
           {/* Credit Card Health Summary */}
-          <div className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 flex flex-col justify-between gap-3">
-            <div className="flex items-start justify-between gap-2">
-              <div>
+          <div className="rounded-3xl glass-surface p-5 flex flex-col justify-between gap-3 min-w-0">
+            <div className="flex items-start justify-between gap-2 min-w-0">
+              <div className="min-w-0">
                 <p className="text-xs font-medium text-[var(--capy-text-muted)]">Available Credit</p>
-                <p className="mt-1 text-2xl font-bold font-mono-num">
+                <p className="mt-1 text-xl sm:text-2xl font-bold font-mono-num break-words">
                   {formatPHP(creditTotals.available)}
                 </p>
               </div>
@@ -331,15 +301,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 type="button"
                 onClick={() => onNavigate('wallets')}
                 aria-label="Open credit cards"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-[var(--capy-surface-muted)] text-[var(--capy-text)]"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-[var(--capy-surface-muted)] text-[var(--capy-text)] shrink-0"
               >
                 <CardIcon className="w-4 h-4" />
               </button>
             </div>
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-xs text-[var(--capy-text-muted)]">
-                <span>Used: <strong className="text-[var(--capy-text)] font-mono-num">{formatPHP(creditTotals.used)}</strong></span>
-                <span className="font-mono-num">Limit: {formatPHP(creditTotals.limit, true)}</span>
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap justify-between gap-1.5 text-xs text-[var(--capy-text-muted)]">
+                <span className="min-w-0">Used: <strong className="text-[var(--capy-text)] font-mono-num break-words">{formatPHP(creditTotals.used)}</strong></span>
+                <span className="font-mono-num shrink-0">Limit: {formatPHP(creditTotals.limit, true)}</span>
               </div>
               <div className="h-2 rounded-full bg-[var(--capy-surface-muted)] overflow-hidden">
                 <div
@@ -353,24 +323,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           {/* Collectibles & Personal Debts */}
-          <div className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 flex flex-col justify-between gap-3">
-            <div className="flex items-start justify-between gap-2">
-              <div>
+          <div className="rounded-3xl glass-surface p-5 flex flex-col justify-between gap-3 min-w-0">
+            <div className="flex items-start justify-between gap-2 min-w-0">
+              <div className="min-w-0">
                 <p className="text-xs font-medium text-[var(--capy-text-muted)]">Collectibles vs Borrowed</p>
-                <p className="mt-1 text-2xl font-bold font-mono-num text-emerald-700 dark:text-emerald-400">
+                <p className="mt-1 text-xl sm:text-2xl font-bold font-mono-num text-emerald-700 dark:text-emerald-400 break-words">
                   {formatPHP(pautangTotals.outstanding + creditTotals.borrowerDue)}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => onNavigate('bills')}
+                onClick={() => onNavigate('expenses', 'pautang')}
                 aria-label="Open pautang and borrowed tracker"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-[var(--capy-surface-muted)] text-[var(--capy-text)]"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-[var(--capy-surface-muted)] text-[var(--capy-text)] shrink-0"
               >
                 <HandCoins className="w-4 h-4" />
               </button>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--capy-text-muted)] pt-2 border-t border-[var(--capy-border)]">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[var(--capy-text-muted)] pt-2 border-t border-[var(--capy-border)] min-w-0">
               <span>Pautang: <strong className="text-[var(--capy-text)] font-mono-num">{formatPHP(pautangTotals.outstanding)}</strong></span>
               <span>Card Share: <strong className="text-[var(--capy-text)] font-mono-num">{formatPHP(creditTotals.borrowerDue)}</strong></span>
               <span>Utang Owed: <strong className="text-rose-700 dark:text-rose-400 font-mono-num">{formatPHP(borrowedTotals.outstanding)}</strong></span>
@@ -380,7 +350,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Upcoming Cutoff Breakdown (15th vs 30th) */}
-      <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+      <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold tracking-tight">Upcoming Cutoff Breakdown</h2>
@@ -449,43 +419,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          <div className="rounded-2xl bg-[var(--capy-bg)] border border-[var(--capy-border)] p-4">
-            <span className="text-xs text-[var(--capy-text-muted)]">Payday Budget</span>
-            <p className="mt-1 text-xl font-bold font-mono-num">{formatPHP(activeCutoff.budgetAllocation)}</p>
-            <span className="text-[11px] text-[var(--capy-text-muted)]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div className="rounded-2xl bg-[var(--capy-bg)] border border-[var(--capy-border)] p-4 min-w-0">
+            <span className="text-xs text-[var(--capy-text-muted)] block">Payday Budget</span>
+            <p className="mt-1 text-lg sm:text-xl font-bold font-mono-num break-words">{formatPHP(activeCutoff.budgetAllocation)}</p>
+            <span className="text-[11px] text-[var(--capy-text-muted)] break-words">
               {selectedCutoffTab} salary · {formatMonthLabel(cutoffMonth)}
             </span>
           </div>
 
-          <div className="rounded-2xl bg-[var(--capy-bg)] border border-[var(--capy-border)] p-4">
-            <span className="text-xs text-[var(--capy-text-muted)]">To Be Paid by Me</span>
-            <p className="mt-1 text-xl font-bold font-mono-num text-rose-700 dark:text-rose-400">
+          <div className="rounded-2xl bg-[var(--capy-bg)] border border-[var(--capy-border)] p-4 min-w-0">
+            <span className="text-xs text-[var(--capy-text-muted)] block">To Be Paid by Me</span>
+            <p className="mt-1 text-lg sm:text-xl font-bold font-mono-num text-rose-700 dark:text-rose-400 break-words">
               {formatPHP(activeCutoff.totalMyCommitted)}
             </p>
-            <span className="text-[11px] text-[var(--capy-text-muted)]">
+            <span className="text-[11px] text-[var(--capy-text-muted)] break-words">
               Cards {formatPHP(activeCutoff.cardMyShare)} · Bills {formatPHP(activeCutoff.recurringBillsTotal)}
             </span>
           </div>
 
-          <div className="rounded-2xl bg-[var(--capy-bg)] border border-[var(--capy-border)] p-4">
-            <span className="text-xs text-[var(--capy-text-muted)]">To Collect from Borrowers</span>
-            <p className="mt-1 text-xl font-bold font-mono-num text-emerald-700 dark:text-emerald-400">
+          <div className="rounded-2xl bg-[var(--capy-bg)] border border-[var(--capy-border)] p-4 min-w-0">
+            <span className="text-xs text-[var(--capy-text-muted)] block">To Collect from Borrowers</span>
+            <p className="mt-1 text-lg sm:text-xl font-bold font-mono-num text-emerald-700 dark:text-emerald-400 break-words">
               {formatPHP(activeCutoff.cardCollectibles)}
             </p>
-            <span className="text-[11px] text-[var(--capy-text-muted)]">Shared installments & card charges</span>
+            <span className="text-[11px] text-[var(--capy-text-muted)] break-words">Shared installments &amp; card charges</span>
           </div>
 
-          <div className="rounded-2xl bg-[var(--capy-accent-soft)] border border-[var(--capy-border)] p-4">
-            <span className="text-xs text-[var(--capy-text-muted)]">Remaining Disposable</span>
+          <div className="rounded-2xl bg-[var(--capy-accent-soft)] border border-[var(--capy-border)] p-4 min-w-0">
+            <span className="text-xs text-[var(--capy-text-muted)] block">Remaining Disposable</span>
             <p
-              className={`mt-1 text-xl font-bold font-mono-num ${
+              className={`mt-1 text-lg sm:text-xl font-bold font-mono-num break-words ${
                 activeCutoff.remainingDisposable < 0 ? 'text-rose-700 dark:text-rose-400' : 'text-[var(--capy-accent)]'
               }`}
             >
               {formatPHP(activeCutoff.remainingDisposable)}
             </p>
-            <span className="text-[11px] text-[var(--capy-text-muted)]">Free cash after committed dues</span>
+            <span className="text-[11px] text-[var(--capy-text-muted)] break-words">Free cash after committed dues</span>
           </div>
         </div>
 
@@ -502,7 +472,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
               <button
                 type="button"
-                onClick={() => onNavigate('bills')}
+                onClick={() => onNavigate('expenses', 'bills')}
                 className="text-xs font-semibold text-[var(--capy-accent)] hover:underline"
               >
                 Pay / Manage Bills
@@ -582,11 +552,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </section>
 
       {/* Credit Card Health Per Card */}
-      <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+      <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold tracking-tight">Credit Card Health</h2>
-            <p className="text-xs text-[var(--capy-text-muted)]">Limit utilization & statement due breakdown</p>
+            <p className="text-xs text-[var(--capy-text-muted)]">Limit utilization, Madness limits & statement due countdown</p>
           </div>
           <button
             type="button"
@@ -609,75 +579,150 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {cardSummaries.map((s) => (
-              <div
-                key={s.card.id}
-                className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] p-4 space-y-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold truncate">
-                      {s.card.bankName} {s.card.cardName}
-                    </p>
-                    <p className="text-xs text-[var(--capy-text-muted)] font-mono-num">
-                      •• {s.card.last4 || '0000'} · SOA {formatOrdinalDay(s.card.soaDay)} → Due{' '}
-                      {formatOrdinalDay(s.card.dueDay)}
-                      {s.card.dueDay < s.card.soaDay ? ' (next mo)' : ''} · Plan pay{' '}
-                      {formatShortDate(s.cycleInfo.plannedPayDateISO)}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCutoffMonth(s.cycleInfo.cutoffMonthKey);
-                      setSelectedCutoffTab(s.card.cutoffAssignment);
-                      setCustomPayCardId(s.card.id);
-                      setCustomPayAmount(String(Math.round(s.monthlyDueRemaining)));
-                      setCustomPayAccountId(accounts[0]?.id || '');
-                      setCustomPaySoaMonth(s.cycleInfo.soaMonthKey);
-                      setShowCutoffDuesModal(true);
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {cardSummaries.map((s) => {
+              const cardColor = s.card.accentColor || '#3F624D';
+              const dueInfo = getCardDueCountdown(s.cycleInfo, s.monthlyDueRemaining);
+              const dueLabel =
+                dueInfo.status === 'paid'
+                  ? 'Settled for cycle'
+                  : dueInfo.status === 'overdue'
+                    ? `Overdue by ${Math.abs(dueInfo.daysUntilDue)}d`
+                    : dueInfo.daysUntilDue === 0
+                      ? 'Due today'
+                      : `Due in ${dueInfo.daysUntilDue}d`;
+              return (
+                <div
+                  key={s.card.id}
+                  className="rounded-3xl glass-surface overflow-hidden flex flex-col justify-between min-w-0"
+                >
+                  {/* Visual Credit Card Face matching Wallets & Cards */}
+                  <div
+                    className="p-4 sm:p-5 text-white relative overflow-hidden"
+                    style={{
+                      background: `linear-gradient(135deg, ${cardColor} 0%, ${cardColor}dd 100%)`,
                     }}
-                    className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold shrink-0 transition-colors ${
-                      s.monthlyDueRemaining <= 0.01 && s.card.lastStatementPaidMonth === curMonth
-                        ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                        : 'border border-[var(--capy-border)] bg-[var(--capy-surface)] hover:bg-[var(--capy-surface-muted)] text-[var(--capy-accent)]'
-                    }`}
                   >
-                    {s.monthlyDueRemaining <= 0.01 && s.card.lastStatementPaidMonth === curMonth ? 'Paid' : 'Pay'}
-                  </button>
-                </div>
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="min-w-0">
+                        <p className="text-[11px] uppercase tracking-wider text-white/80 font-medium truncate">
+                          {s.card.bankName}
+                        </p>
+                        <h3 className="text-base font-bold tracking-tight truncate">{s.card.cardName}</h3>
+                      </div>
+                      <div className="w-8 h-6 rounded-md border border-white/40 bg-white/20 shrink-0" />
+                    </div>
 
-                <div>
-                  <div className="flex justify-between text-xs mb-1">
-                    <span className="text-[var(--capy-text-muted)]">Used {s.utilizationPct.toFixed(0)}%</span>
-                    <span className="font-mono-num font-semibold">{formatPHP(s.availableCredit)} avail</span>
+                    <div className="mt-4 flex flex-wrap items-end justify-between gap-2 min-w-0">
+                      <div className="min-w-0">
+                        <p className="text-[11px] text-white/80">Amount Due</p>
+                        <p className="text-lg sm:text-xl font-bold font-mono-num tracking-tight break-words">
+                          {formatPHP(s.monthlyDueRemaining)}
+                        </p>
+                      </div>
+                      <span className="text-xs font-mono-num text-white/90 tracking-wider shrink-0">
+                        •••• {s.card.last4 || '0000'}
+                      </span>
+                    </div>
                   </div>
-                  <div className="h-2 rounded-full bg-[var(--capy-surface-muted)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full transition-all"
-                      style={{
-                        width: `${s.utilizationPct}%`,
-                        backgroundColor: s.utilizationPct > 80 ? '#DC2626' : s.card.accentColor || 'var(--capy-accent)',
-                      }}
-                    />
-                  </div>
-                </div>
 
-                <div className="pt-2 border-t border-[var(--capy-border)] flex items-center justify-between text-xs">
-                  <div>
-                    <span className="text-[var(--capy-text-muted)] block">My Share</span>
-                    <span className="font-semibold font-mono-num">{formatPHP(s.myShareDue)}</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[var(--capy-text-muted)] block">Collectibles</span>
-                    <span className="font-semibold font-mono-num text-emerald-700 dark:text-emerald-400">
-                      {formatPHP(s.othersShareDue)}
-                    </span>
+                  {/* Card Health Details Body */}
+                  <div className="p-4 space-y-2.5 flex-1 flex flex-col justify-between min-w-0">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="min-w-0">
+                        <p className="text-xs text-[var(--capy-text-muted)] font-mono-num break-words">
+                          SOA {formatOrdinalDay(s.card.soaDay)} → Due{' '}
+                          {formatOrdinalDay(s.card.dueDay)}
+                          {s.card.dueDay < s.card.soaDay ? ' (next mo)' : ''} · {s.card.cutoffAssignment} cutoff
+                        </p>
+                        <p
+                          className={`text-[11px] font-semibold mt-0.5 break-words ${
+                            dueInfo.status === 'overdue'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : dueInfo.status === 'due_soon'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : dueInfo.status === 'paid'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-[var(--capy-text-muted)]'
+                          }`}
+                        >
+                          {dueLabel} · Plan pay {formatShortDate(s.cycleInfo.plannedPayDateISO)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCutoffMonth(s.cycleInfo.cutoffMonthKey);
+                          setSelectedCutoffTab(s.card.cutoffAssignment);
+                          setCustomPayCardId(s.card.id);
+                          setCustomPayAmount(String(Math.round(s.monthlyDueRemaining)));
+                          setCustomPayAccountId(accounts[0]?.id || '');
+                          setCustomPaySoaMonth(s.cycleInfo.soaMonthKey);
+                          setShowCutoffDuesModal(true);
+                        }}
+                        className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-semibold shrink-0 transition-colors ${
+                          s.monthlyDueRemaining <= 0.01 && s.card.lastStatementPaidMonth === curMonth
+                            ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                            : 'border border-[var(--capy-border)] bg-[var(--capy-surface)] hover:bg-[var(--capy-surface-muted)] text-[var(--capy-accent)]'
+                        }`}
+                      >
+                        {s.monthlyDueRemaining <= 0.01 && s.card.lastStatementPaidMonth === curMonth ? 'Paid' : 'Pay'}
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 min-w-0">
+                      <div>
+                        <div className="flex flex-wrap justify-between gap-1.5 text-xs mb-1">
+                          <span className="text-[var(--capy-text-muted)]">Regular Used {s.utilizationPct.toFixed(0)}%</span>
+                          <span className="font-mono-num font-semibold">{formatPHP(s.availableCredit)} avail</span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[var(--capy-surface-muted)] overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all"
+                            style={{
+                              width: `${s.utilizationPct}%`,
+                              backgroundColor: s.utilizationPct > 80 ? '#DC2626' : cardColor,
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      {s.hasMadnessLimit && s.madnessLimit > 0 && (
+                        <div>
+                          <div className="flex flex-wrap justify-between gap-1.5 text-[11px] mb-1">
+                            <span className="text-[var(--capy-text-muted)]">
+                              Madness Used {s.madnessUtilizationPct.toFixed(0)}%
+                            </span>
+                            <span className="font-mono-num font-semibold text-amber-700 dark:text-amber-400">
+                              {formatPHP(s.madnessAvailable)} avail
+                            </span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-[var(--capy-surface-muted)] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-amber-500 transition-all"
+                              style={{ width: `${s.madnessUtilizationPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-[var(--capy-border)] flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
+                      <div className="min-w-0">
+                        <span className="text-[var(--capy-text-muted)] block">My Share</span>
+                        <span className="font-semibold font-mono-num break-words">{formatPHP(s.myShareDue)}</span>
+                      </div>
+                      <div className="text-right min-w-0">
+                        <span className="text-[var(--capy-text-muted)] block">Collectibles</span>
+                        <span className="font-semibold font-mono-num text-emerald-700 dark:text-emerald-400 break-words">
+                          {formatPHP(s.othersShareDue)}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -685,7 +730,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Spending Analytics Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Category Spend */}
-        <div className="lg:col-span-4 rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 space-y-3">
+        <div className="lg:col-span-4 rounded-3xl glass-surface p-5 space-y-3">
           <div>
             <h3 className="text-base font-bold">Expenses by Category</h3>
             <p className="text-xs text-[var(--capy-text-muted)]">Current month & active installments</p>
@@ -717,10 +762,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </ResponsiveContainer>
             </div>
           )}
-          <div className="grid grid-cols-2 gap-1.5 text-xs">
+          <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-1.5 text-xs">
             {categoryData.map((c, idx) => (
-              <div key={c.name} className="flex items-center justify-between gap-2 truncate">
-                <span className="flex items-center gap-1.5 truncate text-[var(--capy-text-muted)]">
+              <div key={c.name} className="flex items-center justify-between gap-2 min-w-0">
+                <span className="flex items-center gap-1.5 min-w-0 text-[var(--capy-text-muted)]">
                   <span
                     className="w-2.5 h-2.5 rounded-xs shrink-0"
                     style={{ backgroundColor: CHART_COLORS[idx % CHART_COLORS.length] }}
@@ -734,7 +779,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Online Platforms */}
-        <div className="lg:col-span-4 rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 space-y-3">
+        <div className="lg:col-span-4 rounded-3xl glass-surface p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h3 className="text-base font-bold">Online Shopping Platforms</h3>
@@ -767,7 +812,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {/* Monthly Cash Flow */}
-        <div className="lg:col-span-4 rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 space-y-3">
+        <div className="lg:col-span-4 rounded-3xl glass-surface p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-bold">Monthly Cash Flow</h3>
@@ -797,7 +842,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Recent Activity */}
-      <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-3">
+      <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-bold tracking-tight">Recent Activity</h2>
           <div className="flex items-center gap-3">
@@ -828,21 +873,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="divide-y divide-[var(--capy-border)]">
             {recentTransactions.map((tx) => {
               const isDeposit = tx.type === 'income';
+              const isTransfer = tx.type === 'transfer';
               const isWithdrawal = tx.category === 'Cash Withdrawal';
               return (
-                <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
+                <div key={tx.id} className="py-3 flex flex-col min-[420px]:flex-row min-[420px]:items-center justify-between gap-1.5 min-[420px]:gap-3 min-w-0">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold truncate">
+                    <p className="text-sm font-semibold break-words">
                       {isDeposit
                         ? `Deposit · ${tx.merchant}`
-                        : isWithdrawal
-                          ? `Withdraw · ${tx.merchant}`
-                          : tx.merchant}
+                        : isTransfer
+                          ? `Transfer · ${tx.merchant}`
+                          : isWithdrawal
+                            ? `Withdraw · ${tx.merchant}`
+                            : tx.merchant}
                     </p>
-                    <p className="text-xs text-[var(--capy-text-muted)] truncate">
+                    <p className="text-xs text-[var(--capy-text-muted)] break-words">
                       {isDeposit
                         ? `To ${tx.sourceLabel}`
-                        : `${tx.category} · ${tx.platform} · ${tx.sourceLabel}`}{' '}
+                        : isTransfer
+                          ? `${tx.sourceLabel} → ${tx.targetLabel || tx.merchant}${tx.fee ? ` · Fee ${formatPHP(tx.fee)}` : ''}`
+                          : `${tx.category} · ${tx.platform} · ${tx.sourceLabel}${isWithdrawal && tx.fee ? ` · Fee ${formatPHP(tx.fee)}` : ''}`}{' '}
                       · {tx.dateISO.replace('T', ' ')}
                       {tx.isForSomeoneElse ? ` · For ${tx.borrowerName}` : ''}
                       {tx.notes ? ` · ${tx.notes}` : ''}
@@ -852,12 +902,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     className={`text-sm font-bold font-mono-num shrink-0 ${
                       isDeposit
                         ? 'text-emerald-700 dark:text-emerald-400'
-                        : isWithdrawal
-                          ? 'text-[var(--capy-accent)]'
-                          : 'text-[var(--capy-text)]'
+                        : isTransfer
+                          ? 'text-sky-700 dark:text-sky-400'
+                          : isWithdrawal
+                            ? 'text-[var(--capy-accent)]'
+                            : 'text-[var(--capy-text)]'
                     }`}
                   >
-                    {isDeposit ? '+' : isWithdrawal ? '⇄ ' : '-'}
+                    {isDeposit ? '+' : isWithdrawal || isTransfer ? '⇄ ' : '-'}
                     {formatPHP(tx.amount)}
                   </span>
                 </div>
@@ -888,12 +940,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
         return (
           <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4"
+            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
             onClick={(e) => {
               if (e.target === e.currentTarget) setShowCutoffDuesModal(false);
             }}
           >
-            <div className="w-full sm:max-w-xl max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4 shadow-2xl">
+            <div className="w-full max-w-xl max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in p-5 sm:p-6 space-y-4 text-[var(--capy-text)]">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="text-lg font-bold tracking-tight">
@@ -1170,7 +1222,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       type="button"
                       onClick={() => {
                         setShowCutoffDuesModal(false);
-                        onNavigate('bills');
+                        onNavigate('expenses', 'bills');
                       }}
                       className="font-semibold text-[var(--capy-accent)] hover:underline"
                     >

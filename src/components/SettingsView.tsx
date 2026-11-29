@@ -100,25 +100,25 @@ export const SettingsView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-6 max-w-4xl pb-16">
       {/* Profile & Sync Status */}
-      <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
+      <section className="rounded-3xl glass-surface p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5 min-w-0">
           <img
             src="/src/assets/images/capybara_mascot_avatar_1795847210891.jpg"
             alt="CapyPera Mascot"
             referrerPolicy="no-referrer"
             className="w-14 h-14 rounded-2xl object-cover border border-[var(--capy-border)] shrink-0"
           />
-          <div>
-            <h1 className="text-lg font-bold">{workspace.displayName}</h1>
-            <p className="text-xs text-[var(--capy-text-muted)]">
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold break-words">{workspace.displayName}</h1>
+            <p className="text-xs text-[var(--capy-text-muted)] break-all sm:break-words">
               {authMode === 'authenticated' && firebaseUser
                 ? `${firebaseUser.email} · Synced privately to Cloud Firestore`
                 : 'Local Preview Mode · Data stored in this browser'}
             </p>
             <div className="mt-1 inline-flex items-center gap-1.5 text-xs text-[var(--capy-accent)] font-medium">
-              <ShieldCheck className="w-3.5 h-3.5" />
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
               <span>Multi-user workspace isolation active</span>
             </div>
           </div>
@@ -135,7 +135,7 @@ export const SettingsView: React.FC = () => {
       </section>
 
       {/* Theme Mode & Background Color Picker */}
-      <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-5">
+      <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Palette className="w-5 h-5 text-[var(--capy-accent)]" />
@@ -222,7 +222,7 @@ export const SettingsView: React.FC = () => {
       </section>
 
       {/* Android & Desktop PWA Install */}
-      <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <section className="rounded-3xl glass-surface p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-bold">Install CapyPera App (PWA)</h2>
           <p className="text-xs text-[var(--capy-text-muted)] mt-0.5">
@@ -233,7 +233,7 @@ export const SettingsView: React.FC = () => {
       </section>
 
       {/* Data Backup & Sample Data Controls */}
-      <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+      <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-4">
         <div>
           <h2 className="text-base font-bold">Data Backup & Demo Dataset</h2>
           <p className="text-xs text-[var(--capy-text-muted)] mt-0.5">

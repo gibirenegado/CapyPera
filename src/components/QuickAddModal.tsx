@@ -2,14 +2,13 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUpRight,
   Banknote,
-  Building2,
   CalendarRange,
   CreditCard as CardIcon,
   Receipt,
   ShoppingBag,
-  Smartphone,
   Split,
   Users,
   Wallet,
@@ -19,6 +18,7 @@ import { SplitBillModal } from './SplitBillModal';
 import { useFinance } from '../context/FinanceContext';
 import { formatPHP, getNowDateTimeLocal, getTodayISO, inferUpcomingCutoff } from '../lib/financeMath';
 import {
+  BNPL_TERM_PRESETS,
   DEFAULT_SHOPPING_PLATFORMS,
   DEPOSIT_SOURCES,
   EXPENSE_CATEGORIES,
@@ -27,6 +27,7 @@ import {
   type AccountType,
   type CutoffCycle,
   type InstallmentKind,
+  type LimitScope,
   type PaymentMethod,
   type SplitBillSummary,
   type TransactionType,
@@ -43,6 +44,7 @@ interface QuickAddModalProps {
   initialAccountId?: string;
   initialDestType?: AccountType;
   onChooseWithdraw?: () => void;
+  onChooseTransfer?: () => void;
 }
 
 export const QuickAddModal: React.FC<QuickAddModalProps> = ({
@@ -54,6 +56,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   initialAccountId,
   initialDestType,
   onChooseWithdraw,
+  onChooseTransfer,
 }) => {
   const {
     accounts,
@@ -70,6 +73,11 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   const allPlatforms = useMemo(
     () => [...DEFAULT_SHOPPING_PLATFORMS, ...(workspace.customPlatforms || [])],
     [workspace.customPlatforms]
+  );
+
+  const onlinePlatforms = useMemo(
+    () => allPlatforms.filter((p) => p !== 'In-Store'),
+    [allPlatforms]
   );
 
   const preselectedAcc = initialAccountId
@@ -104,22 +112,16 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   const [sourceId, setSourceId] = useState<string>(
     () => initialCardId || (defaultPaymentMethod === 'credit_card' ? creditCards[0]?.id : accounts[0]?.id) || ''
   );
+  const [limitScope, setLimitScope] = useState<LimitScope>('regular');
   const [dateISO, setDateISO] = useState<string>(() => getNowDateTimeLocal());
   const [notes, setNotes] = useState('');
   const [isForSomeoneElse, setIsForSomeoneElse] = useState(false);
   const [borrowerName, setBorrowerName] = useState('');
   const [alsoCreatePautang, setAlsoCreatePautang] = useState(true);
-  const [cutoffCycle, setCutoffCycle] = useState<CutoffCycle>(() => {
-    const preCard = initialCardId ? creditCards.find((c) => c.id === initialCardId) : undefined;
-    if (preCard) return preCard.cutoffAssignment;
-    if (defaultPaymentMethod === 'credit_card' && creditCards[0]) {
-      return creditCards[0].cutoffAssignment;
-    }
-    return inferUpcomingCutoff();
-  });
 
   // Deposit (Add Money) state
-  const [depositSource, setDepositSource] = useState<string>('Salary');
+  const [depositPreset, setDepositPreset] = useState<string>('Salary');
+  const [customDepositSource, setCustomDepositSource] = useState<string>('');
   const [destType, setDestType] = useState<AccountType>(defaultDestType);
   const [destAccountId, setDestAccountId] = useState<string>(
     () => preselectedAcc?.id || accounts.find((a) => a.type === defaultDestType)?.id || ''
@@ -133,6 +135,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   const [isInstallment, setIsInstallment] = useState(false);
   const [installmentKind, setInstallmentKind] = useState<InstallmentKind>('purchase');
   const [totalTerms, setTotalTerms] = useState<string>('12');
+  const [firstPaymentDate, setFirstPaymentDate] = useState<string>(() => getTodayISO());
   const [customMonthlyAmort, setCustomMonthlyAmort] = useState<string>('');
   const [addCashAdvanceDeposit, setAddCashAdvanceDeposit] = useState(true);
   const [depositAccountId, setDepositAccountId] = useState<string>(() => accounts[0]?.id || '');
@@ -174,6 +177,22 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   const matchedDirectShop = shopAccounts.find(
     (s) => s.platformName.trim().toLowerCase() === directShopPlatform.trim().toLowerCase()
   );
+  const selectedCardForScope =
+    paymentMethod === 'credit_card' && effectiveSourceId && effectiveSourceId !== 'bnpl-direct'
+      ? creditCards.find((c) => c.id === effectiveSourceId)
+      : undefined;
+  const effectiveCutoffCycle: CutoffCycle =
+    selectedCardForScope?.cutoffAssignment ||
+    (isBnplDirectCapable && effectiveSourceId === 'bnpl-direct' && matchedDirectShop?.hasSoaDue
+      ? matchedDirectShop.cutoffAssignment
+      : inferUpcomingCutoff());
+
+  const shopBnplTerms = useMemo(() => {
+    if (matchedDirectShop?.installmentEnabled && matchedDirectShop.allowedInstallmentTerms?.length) {
+      return [...matchedDirectShop.allowedInstallmentTerms].sort((a, b) => a - b);
+    }
+    return [...BNPL_TERM_PRESETS];
+  }, [matchedDirectShop]);
 
   const destTypeAccounts = accounts.filter((a) => a.type === destType);
   const effectiveDestAccountId =
@@ -199,14 +218,14 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     setEntryMode(nextMode);
     if (nextMode === 'online') {
       setCategory('Online Shopping');
-      setPlatform('TikTok Shop');
+      setPlatform((prev) => (prev === 'In-Store' ? onlinePlatforms[0] || 'TikTok Shop' : prev));
       setInstallmentKind('purchase');
     } else if (nextMode === 'deposit') {
       setIsForSomeoneElse(false);
       setIsInstallment(false);
       setSplitBill(null);
     } else {
-      setCategory('Food & Dining');
+      setCategory((prev) => (prev === 'Online Shopping' ? 'Food & Dining' : prev));
       setPlatform('In-Store');
     }
   };
@@ -217,43 +236,29 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
       const cashAcc = accounts.find((a) => a.type === 'cash') || accounts[0];
       if (cashAcc) setSourceId(cashAcc.id);
       setIsInstallment(false);
+      setLimitScope('regular');
     } else if (pm === 'ewallet') {
       const ew = accounts.find((a) => a.type === 'ewallet') || accounts[0];
       if (ew) setSourceId(ew.id);
       setIsInstallment(false);
+      setLimitScope('regular');
     } else if (pm === 'bank') {
       const bk = accounts.find((a) => a.type === 'bank') || accounts[0];
       if (bk) setSourceId(bk.id);
       setIsInstallment(false);
+      setLimitScope('regular');
     } else if (pm === 'credit_card') {
       const targetCard = creditCards.find((c) => c.id === sourceId) || creditCards[0];
       if (targetCard) {
         setSourceId(targetCard.id);
-        setCutoffCycle(targetCard.cutoffAssignment);
+        if (!targetCard.hasMadnessLimit) setLimitScope('regular');
       }
     } else {
       setInstallmentKind('purchase');
       setSourceId('bnpl-direct');
+      setLimitScope('regular');
       if (pm === 'spaylater' && platform === 'In-Store') setPlatform('Shopee');
       if (pm === 'lazpaylater' && platform === 'In-Store') setPlatform('Lazada');
-      const targetPlat =
-        pm === 'spaylater'
-          ? platform !== 'In-Store'
-            ? platform
-            : 'Shopee'
-          : pm === 'lazpaylater'
-            ? platform !== 'In-Store'
-              ? platform
-              : 'Lazada'
-            : platform !== 'In-Store'
-              ? platform
-              : 'TikTok Shop';
-      const matchingShop = shopAccounts.find(
-        (s) => s.platformName.trim().toLowerCase() === targetPlat.toLowerCase()
-      );
-      if (matchingShop?.hasSoaDue) {
-        setCutoffCycle(matchingShop.cutoffAssignment);
-      }
     }
   };
 
@@ -271,16 +276,17 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 : 'shop_paylater';
           setPaymentMethod(defaultBnpl);
           setSourceId('bnpl-direct');
-          const matchingShop = shopAccounts.find(
-            (s) => s.platformName.trim().toLowerCase() === platform.toLowerCase()
+          const shopMatch = shopAccounts.find(
+            (s) => s.platformName.trim().toLowerCase() === platform.trim().toLowerCase()
           );
-          if (matchingShop?.hasSoaDue) {
-            setCutoffCycle(matchingShop.cutoffAssignment);
+          if (shopMatch?.installmentEnabled && shopMatch.allowedInstallmentTerms?.length) {
+            setTotalTerms(String(shopMatch.allowedInstallmentTerms[0]));
+          } else {
+            setTotalTerms('3');
           }
         } else if (creditCards.length > 0) {
           setPaymentMethod('credit_card');
           setSourceId(creditCards[0].id);
-          setCutoffCycle(creditCards[0].cutoffAssignment);
         } else {
           setPaymentMethod('shop_paylater');
           setSourceId('bnpl-direct');
@@ -304,6 +310,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
         setError(`Add a ${destType === 'ewallet' ? 'E-Wallet' : 'Bank'} account in Wallets & Cards first.`);
         return;
       }
+      const effectiveSourceText =
+        depositPreset === 'Other' ? customDepositSource.trim() || 'Other' : depositPreset;
       setError(null);
       setSaving(true);
       try {
@@ -311,7 +319,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
           destinationType: destType,
           toAccountId: effectiveDestAccountId || undefined,
           amount: numericAmount,
-          sourceOfMoney: depositSource.trim() || 'Deposit',
+          sourceOfMoney: effectiveSourceText,
           notes,
           dateISO,
         });
@@ -373,23 +381,29 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 : 'Shop PayLater'
         : selectedAcc?.name || 'Cash / Wallet';
 
+      const finalPlatform = entryMode === 'online' ? platform : 'In-Store';
+      const resolvedLimitScope: LimitScope =
+        paymentMethod === 'credit_card' && selectedCard?.hasMadnessLimit ? limitScope : 'regular';
+
       if (splitBill && !isInstallment) {
         await recordSplitExpense({
           baseData: {
             type: isCardSource ? 'card_charge' : 'expense',
             amount: numericAmount,
             category,
-            merchant: merchant.trim() || (entryMode === 'online' ? `${platform} Order` : platform),
-            platform,
+            merchant:
+              merchant.trim() || (entryMode === 'online' ? `${finalPlatform} Order` : 'Expense'),
+            platform: finalPlatform,
             paymentMethod,
             sourceId: resolvedSourceId,
             sourceLabel,
+            ...(selectedCard?.hasMadnessLimit ? { limitScope: resolvedLimitScope } : {}),
             dateISO,
             notes,
             isForSomeoneElse: false,
             borrowerName: '',
             borrowerSettled: false,
-            cutoffCycle,
+            cutoffCycle: effectiveCutoffCycle,
             isBilled: false,
             isSample: false,
           },
@@ -403,7 +417,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
           (installmentKind === 'cash_advance'
             ? 'Credit Cash Advance'
             : entryMode === 'online'
-              ? `${platform} Order`
+              ? `${finalPlatform} Order`
               : 'Installment Purchase');
 
         if (selectedCard) {
@@ -413,22 +427,23 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               billingSourceType: 'card',
               itemName: cleanMerchant,
               merchant:
-                entryMode === 'online' && platform !== 'In-Store'
-                  ? platform
+                entryMode === 'online' && finalPlatform !== 'In-Store'
+                  ? finalPlatform
                   : installmentKind === 'cash_advance'
                     ? selectedCard.bankName
-                    : merchant.trim() || platform,
+                    : merchant.trim() || finalPlatform,
               totalAmount: numericAmount,
               monthlyAmortization: finalMonthly,
               startDate: dateISO.slice(0, 10) || getTodayISO(),
+              firstPaymentDate: firstPaymentDate || dateISO.slice(0, 10) || getTodayISO(),
               totalTerms: parsedTerms,
               paidTerms: 0,
               isBorrowed: isForSomeoneElse,
               borrowerName: isForSomeoneElse ? borrowerName.trim() : '',
               borrowerPaidCurrentMonth: false,
-              cutoffOverride:
-                cutoffCycle === selectedCard.cutoffAssignment ? 'card_default' : cutoffCycle,
+              cutoffOverride: 'card_default',
               installmentKind,
+              limitScope: resolvedLimitScope,
               depositAccountId:
                 installmentKind === 'cash_advance' && addCashAdvanceDeposit
                   ? depositAccountId
@@ -453,13 +468,13 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             totalAmount: numericAmount,
             monthlyAmortization: finalMonthly,
             startDate: dateISO.slice(0, 10) || getTodayISO(),
+            firstPaymentDate: firstPaymentDate || dateISO.slice(0, 10) || getTodayISO(),
             totalTerms: parsedTerms,
             paidTerms: 0,
             isBorrowed: isForSomeoneElse,
             borrowerName: isForSomeoneElse ? borrowerName.trim() : '',
             borrowerPaidCurrentMonth: false,
-            cutoffOverride:
-              cutoffCycle === resolvedShopAccount.cutoffAssignment ? 'card_default' : cutoffCycle,
+            cutoffOverride: 'card_default',
             installmentKind: 'purchase',
             depositAccountId: '',
             isSample: false,
@@ -476,17 +491,18 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             type: txType,
             amount: numericAmount,
             category,
-            merchant: merchant.trim() || platform,
-            platform,
+            merchant: merchant.trim() || (entryMode === 'online' ? `${finalPlatform} Order` : 'Expense'),
+            platform: finalPlatform,
             paymentMethod,
             sourceId: resolvedSourceId,
             sourceLabel,
+            ...(selectedCard?.hasMadnessLimit ? { limitScope: resolvedLimitScope } : {}),
             dateISO,
             notes,
             isForSomeoneElse,
             borrowerName: isForSomeoneElse ? borrowerName : '',
             borrowerSettled: false,
-            cutoffCycle,
+            cutoffCycle: effectiveCutoffCycle,
             isBilled: false,
             isSample: false,
           },
@@ -504,13 +520,12 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-2xl">
-        <div className="sm:hidden w-10 h-1.5 bg-[var(--capy-border)] rounded-full mx-auto mt-3" />
+      <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)]">
 
         <div className="flex items-center justify-between px-5 sm:px-6 pt-4 pb-3 border-b border-[var(--capy-border)]">
           <div className="flex items-center gap-2 min-w-0">
@@ -599,6 +614,28 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             <button
               type="button"
               onClick={() => {
+                if (onChooseTransfer) {
+                  onChooseTransfer();
+                } else {
+                  onClose();
+                }
+              }}
+              className="w-full rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] hover:border-sky-500 hover:bg-sky-50/60 dark:hover:bg-sky-950/30 p-4 flex items-center gap-3.5 text-left transition-colors"
+            >
+              <div className="w-11 h-11 rounded-2xl bg-sky-600 text-white flex items-center justify-center shrink-0">
+                <ArrowLeftRight className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold">Transfer Funds</p>
+                <p className="text-xs text-[var(--capy-text-muted)]">
+                  Move money between Bank, E-Wallet, Cash, or external accounts with optional fee
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
                 setCameFromChooser(true);
                 handleModeSwitch('deposit');
               }}
@@ -638,80 +675,61 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               </div>
             </div>
 
-            {/* Source of Money */}
+            {/* Source of Money Dropdown */}
             <div className="space-y-2">
               <label className="block text-xs font-medium text-[var(--capy-text-muted)]">
                 Source of Money
               </label>
-              <div className="flex flex-wrap gap-1.5">
+              <select
+                value={depositPreset}
+                onChange={(e) => setDepositPreset(e.target.value)}
+                className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--capy-accent)]"
+              >
                 {DEPOSIT_SOURCES.map((src) => (
-                  <button
-                    key={src}
-                    type="button"
-                    onClick={() => setDepositSource(src)}
-                    className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
-                      depositSource === src
-                        ? 'bg-[var(--capy-accent)] text-white border-[var(--capy-accent)]'
-                        : 'border-[var(--capy-border)] bg-[var(--capy-bg)] text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]'
-                    }`}
-                  >
+                  <option key={src} value={src}>
                     {src}
-                  </button>
+                  </option>
                 ))}
-              </div>
-              <input
-                type="text"
-                required
-                maxLength={FIELD_LIMITS.merchant}
-                value={depositSource}
-                onChange={(e) => setDepositSource(e.target.value)}
-                placeholder="e.g. 15th Salary, Freelance Client, Allowance"
-                className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--capy-accent)]"
-              />
+              </select>
+              {depositPreset === 'Other' && (
+                <input
+                  type="text"
+                  required
+                  maxLength={FIELD_LIMITS.merchant}
+                  value={customDepositSource}
+                  onChange={(e) => setCustomDepositSource(e.target.value)}
+                  placeholder="Enter custom source (e.g. Side Project, Bonus)"
+                  className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3.5 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--capy-accent)]"
+                />
+              )}
             </div>
 
-            {/* Where it will go */}
+            {/* Where it will go Dropdown */}
             <div className="space-y-2.5">
               <label className="block text-xs font-medium text-[var(--capy-text-muted)]">
                 Where Will It Go?
               </label>
-              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[var(--capy-surface-muted)]">
-                {(
-                  [
-                    { id: 'ewallet', label: 'E-Wallet', icon: Smartphone },
-                    { id: 'bank', label: 'Bank', icon: Building2 },
-                    { id: 'cash', label: 'Cash on Hand', icon: Banknote },
-                  ] as const
-                ).map((opt) => {
-                  const Icon = opt.icon;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        setDestType(opt.id);
-                        const firstMatch = accounts.find((a) => a.type === opt.id);
-                        setDestAccountId(firstMatch?.id || '');
-                      }}
-                      className={`min-h-[40px] rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
-                        destType === opt.id
-                          ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                          : 'text-[var(--capy-text-muted)]'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                      <span>{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <select
+                value={destType}
+                onChange={(e) => {
+                  const nextType = e.target.value as AccountType;
+                  setDestType(nextType);
+                  const firstMatch = accounts.find((a) => a.type === nextType);
+                  setDestAccountId(firstMatch?.id || '');
+                }}
+                className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--capy-accent)]"
+              >
+                <option value="ewallet">E-Wallet</option>
+                <option value="bank">Bank Account</option>
+                <option value="cash">Cash on Hand</option>
+              </select>
 
               {destType === 'cash' ? (
-                <div className="rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3.5 py-2.5 text-xs flex items-center justify-between gap-2">
-                  <span className="text-[var(--capy-text-muted)]">
+                <div className="rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 min-w-0">
+                  <span className="text-[var(--capy-text-muted)] min-w-0">
                     Adding to <strong className="text-[var(--capy-text)]">Cash on Hand</strong>
                   </span>
-                  <span className="font-mono-num font-bold">{formatPHP(cashGrandTotal)}</span>
+                  <span className="font-mono-num font-bold shrink-0">{formatPHP(cashGrandTotal)}</span>
                 </div>
               ) : destTypeAccounts.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[var(--capy-border)] bg-[var(--capy-bg)] px-3.5 py-2.5 text-xs text-[var(--capy-text-muted)]">
@@ -848,8 +866,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               </div>
 
               {splitBill && (
-                <div className="rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                  <span className="text-[var(--capy-text-muted)] font-mono-num">
+                <div className="rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
+                  <span className="text-[var(--capy-text-muted)] font-mono-num min-w-0 break-words">
                     My Share: <strong className="text-[var(--capy-text)]">{formatPHP(splitBill.myShare)}</strong> · To Collect:{' '}
                     <strong className="text-emerald-700 dark:text-emerald-400">{formatPHP(splitBill.othersShare)}</strong>
                   </span>
@@ -907,37 +925,26 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
               </div>
             </div>
 
-            {/* Platform Quick Select */}
-            <div>
-              <label className="flex items-center gap-1.5 text-xs font-medium text-[var(--capy-text-muted)] mb-1.5">
-                <ShoppingBag className="w-3.5 h-3.5" />
-                <span>Platform / Store</span>
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {allPlatforms.map((plat) => (
-                  <button
-                    key={plat}
-                    type="button"
-                    onClick={() => {
-                      setPlatform(plat);
-                      const shopMatch = shopAccounts.find(
-                        (s) => s.platformName.trim().toLowerCase() === plat.trim().toLowerCase()
-                      );
-                      if (shopMatch?.hasSoaDue && effectiveSourceId === 'bnpl-direct') {
-                        setCutoffCycle(shopMatch.cutoffAssignment);
-                      }
-                    }}
-                    className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
-                      platform === plat
-                        ? 'bg-[var(--capy-accent)] text-white border-[var(--capy-accent)]'
-                        : 'border-[var(--capy-border)] bg-[var(--capy-bg)] text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]'
-                    }`}
-                  >
-                    {plat}
-                  </button>
-                ))}
+            {/* Platform / Store Dropdown (Online Order Only) */}
+            {entryMode === 'online' && (
+              <div>
+                <label className="flex items-center gap-1.5 text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>Platform / Store</span>
+                </label>
+                <select
+                  value={platform === 'In-Store' ? onlinePlatforms[0] || 'TikTok Shop' : platform}
+                  onChange={(e) => setPlatform(e.target.value)}
+                  className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--capy-accent)]"
+                >
+                  {onlinePlatforms.map((plat) => (
+                    <option key={plat} value={plat}>
+                      {plat}
+                    </option>
+                  ))}
+                </select>
               </div>
-            </div>
+            )}
 
             {/* Payment Method & Source Account / Card */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -976,12 +983,8 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                   onChange={(e) => {
                     const val = e.target.value;
                     setSourceId(val);
-                    if (val === 'bnpl-direct' && matchedDirectShop?.hasSoaDue) {
-                      setCutoffCycle(matchedDirectShop.cutoffAssignment);
-                    } else if (isCardSource) {
-                      const card = creditCards.find((c) => c.id === val);
-                      if (card) setCutoffCycle(card.cutoffAssignment);
-                    }
+                    const nextCard = creditCards.find((c) => c.id === val);
+                    if (!nextCard?.hasMadnessLimit) setLimitScope('regular');
                   }}
                   className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--capy-accent)]"
                 >
@@ -1004,6 +1007,22 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                 </select>
               </div>
             </div>
+
+            {selectedCardForScope?.hasMadnessLimit && (selectedCardForScope.madnessLimit ?? 0) > 0 && (
+              <div>
+                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                  Credit Limit Bucket ({selectedCardForScope.bankName})
+                </label>
+                <select
+                  value={limitScope}
+                  onChange={(e) => setLimitScope(e.target.value as LimitScope)}
+                  className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--capy-accent)]"
+                >
+                  <option value="regular">Regular Credit Limit</option>
+                  <option value="madness">Madness Limit (Bonus Limit)</option>
+                </select>
+              </div>
+            )}
 
             {/* Installment Input Section */}
             <div className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] p-3.5 space-y-3">
@@ -1053,33 +1072,72 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                     </div>
                   )}
 
-                  <div>
-                    <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1.5">
-                      Installment Term (1–60 months)
-                    </label>
-                    <div className="flex flex-wrap gap-1.5 mb-2">
-                      {INSTALLMENT_TERM_PRESETS.map((term) => (
-                        <button
-                          key={term}
-                          type="button"
-                          onClick={() => {
-                            setTotalTerms(String(term));
-                            setCustomMonthlyAmort('');
+                  <div className="space-y-2.5">
+                    {isBnplDirectCapable && effectiveSourceId === 'bnpl-direct' ? (
+                      <div>
+                        <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1.5">
+                          Shop BNPL Installment Terms (months)
+                        </label>
+                        <div className="flex flex-wrap gap-1.5">
+                          {shopBnplTerms.map((term) => (
+                            <button
+                              key={term}
+                              type="button"
+                              onClick={() => {
+                                setTotalTerms(String(term));
+                                setCustomMonthlyAmort('');
+                              }}
+                              className={`min-h-[34px] px-3 rounded-xl text-xs font-mono-num font-semibold border transition-colors whitespace-nowrap ${
+                                parsedTerms === term
+                                  ? 'bg-[var(--capy-accent)] text-white border-[var(--capy-accent)]'
+                                  : 'border-[var(--capy-border)] bg-[var(--capy-surface)] text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]'
+                              }`}
+                            >
+                              {term} {term === 1 ? 'mo' : 'mos'}
+                            </button>
+                          ))}
+                        </div>
+                        {matchedDirectShop && matchedDirectShop.installmentEnabled === false && (
+                          <p className="text-[11px] text-[var(--capy-text-muted)] mt-1">
+                            Installments are off in Shop Settings, but you can still record this BNPL term.
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                          Installment Term Preset
+                        </label>
+                        <select
+                          value={
+                            INSTALLMENT_TERM_PRESETS.includes(
+                              parsedTerms as (typeof INSTALLMENT_TERM_PRESETS)[number]
+                            )
+                              ? String(parsedTerms)
+                              : ''
+                          }
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              setTotalTerms(e.target.value);
+                              setCustomMonthlyAmort('');
+                            }
                           }}
-                          className={`min-h-[32px] px-2.5 rounded-lg text-xs font-mono-num font-semibold border transition-colors ${
-                            parsedTerms === term
-                              ? 'bg-[var(--capy-accent)] text-white border-[var(--capy-accent)]'
-                              : 'border-[var(--capy-border)] bg-[var(--capy-surface)] text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]'
-                          }`}
+                          className="w-full min-h-[40px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 text-sm font-mono-num"
                         >
-                          {term}m
-                        </button>
-                      ))}
-                    </div>
-                    <div className="grid grid-cols-2 gap-2.5">
+                          <option value="">Custom months ({parsedTerms} mos)</option>
+                          {INSTALLMENT_TERM_PRESETS.map((term) => (
+                            <option key={term} value={term}>
+                              {term} months
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <div>
                         <label className="block text-[11px] text-[var(--capy-text-muted)] mb-1">
-                          Custom Months (1–60)
+                          Months (1–60)
                         </label>
                         <input
                           type="number"
@@ -1096,7 +1154,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                       <div>
                         <div className="flex items-center justify-between gap-1 mb-1">
                           <label className="block text-[11px] text-[var(--capy-text-muted)]">
-                            Monthly Amort (₱/mo)
+                            Monthly (₱/mo)
                           </label>
                           {customMonthlyAmort !== '' && (
                             <button
@@ -1122,6 +1180,17 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                           onChange={(e) => setCustomMonthlyAmort(e.target.value)}
                           placeholder="Auto"
                           className="w-full min-h-[40px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 text-sm font-mono-num"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-[var(--capy-text-muted)] mb-1">
+                          First Payment Date
+                        </label>
+                        <input
+                          type="date"
+                          value={firstPaymentDate}
+                          onChange={(e) => setFirstPaymentDate(e.target.value)}
+                          className="w-full min-h-[40px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-2.5 text-xs font-mono-num"
                         />
                       </div>
                     </div>
@@ -1163,48 +1232,24 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                       <strong className="text-[var(--capy-text)]">
                         {formatPHP(effectiveMonthlyAmort)}
                       </strong>
-                      /mo
+                      /mo starting {firstPaymentDate || getTodayISO()}
                     </p>
                   )}
                 </div>
               )}
             </div>
 
-            {/* Date/Time & Cutoff Assignment */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
-                  Date & Time
-                </label>
-                <input
-                  type="datetime-local"
-                  value={dateISO}
-                  onChange={(e) => setDateISO(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num focus:outline-none focus:ring-2 focus:ring-[var(--capy-accent)]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
-                  Salary Cutoff Cycle
-                </label>
-                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[var(--capy-surface-muted)]">
-                  {(['15th', '30th'] as CutoffCycle[]).map((cycle) => (
-                    <button
-                      key={cycle}
-                      type="button"
-                      onClick={() => setCutoffCycle(cycle)}
-                      className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors ${
-                        cutoffCycle === cycle
-                          ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                          : 'text-[var(--capy-text-muted)]'
-                      }`}
-                    >
-                      {cycle} Cutoff
-                    </button>
-                  ))}
-                </div>
-              </div>
+            {/* Date & Time */}
+            <div>
+              <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                Date & Time
+              </label>
+              <input
+                type="datetime-local"
+                value={dateISO}
+                onChange={(e) => setDateISO(e.target.value)}
+                className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num focus:outline-none focus:ring-2 focus:ring-[var(--capy-accent)]"
+              />
             </div>
 
             {/* Charged for someone else toggle (hidden when Split Bill is active) */}

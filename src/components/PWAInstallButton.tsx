@@ -51,8 +51,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
       </button>
 
       {showGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-6 shadow-xl">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowGuide(false);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <h3 className="text-lg font-semibold text-[var(--capy-text)]">
                 {isIOS ? 'Install on iPhone / iPad' : 'Install CapyPera PWA'}

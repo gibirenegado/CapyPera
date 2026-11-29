@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowDownToLine, ArrowUpRight, ChevronLeft, ChevronRight, CreditCard, HandCoins, Receipt, ShoppingBag, Wallet } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeftRight, ArrowUpRight, ChevronLeft, ChevronRight, CreditCard, HandCoins, Receipt, ShoppingBag, Wallet } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
 import {
   formatMonthLabel,
@@ -214,12 +214,12 @@ export const CalendarView: React.FC = () => {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start pb-16">
       {/* Monthly Grid */}
-      <section className="lg:col-span-7 rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-4 sm:p-6 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h1 className="text-xl font-bold tracking-tight">{monthLabel}</h1>
+      <section className="lg:col-span-7 rounded-3xl glass-surface p-4 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold tracking-tight break-words">{monthLabel}</h1>
             <p className="text-xs text-[var(--capy-text-muted)]">
               Tap any date for paydays, SOA/due reminders & purchase history
             </p>
@@ -315,7 +315,7 @@ export const CalendarView: React.FC = () => {
       </section>
 
       {/* Daily Agenda & Purchase History Timeline */}
-      <section className="lg:col-span-5 rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-5">
+      <section className="lg:col-span-5 rounded-3xl glass-surface p-5 sm:p-6 space-y-5">
         <div>
           <p className="text-xs font-medium text-[var(--capy-text-muted)]">Daily Agenda & Timeline</p>
           <h2 className="text-lg font-bold font-mono-num mt-0.5">{selectedDayISO}</h2>
@@ -335,9 +335,9 @@ export const CalendarView: React.FC = () => {
               {selectedData.events.map((ev) => (
                 <div
                   key={ev.id}
-                  className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] p-3.5 flex items-center justify-between gap-3"
+                  className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] p-3.5 flex flex-wrap items-center justify-between gap-2.5 min-w-0"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     <div className="w-8 h-8 rounded-xl bg-[var(--capy-surface-muted)] flex items-center justify-center shrink-0">
                       {ev.kind === 'payday' ? (
                         <Wallet className="w-4 h-4 text-emerald-600" />
@@ -351,9 +351,9 @@ export const CalendarView: React.FC = () => {
                         <CreditCard className="w-4 h-4 text-blue-600" />
                       )}
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold truncate">{ev.title}</p>
-                      <p className="text-xs text-[var(--capy-text-muted)] truncate">{ev.subtitle}</p>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold break-words">{ev.title}</p>
+                      <p className="text-xs text-[var(--capy-text-muted)] break-words">{ev.subtitle}</p>
                     </div>
                   </div>
                   {typeof ev.amount === 'number' && (
@@ -379,44 +379,53 @@ export const CalendarView: React.FC = () => {
               {selectedData.purchases.map((tx) => {
                 const timePart = tx.dateISO.includes('T') ? tx.dateISO.split('T')[1] : '';
                 const isDeposit = tx.type === 'income';
+                const isTransfer = tx.type === 'transfer';
                 const isWithdrawal = tx.category === 'Cash Withdrawal';
                 return (
-                  <div key={tx.id} className="py-3 flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-2.5 min-w-0">
+                  <div key={tx.id} className="py-3 flex flex-col min-[420px]:flex-row min-[420px]:items-start justify-between gap-2 min-w-0">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
                       {isDeposit ? (
                         <ArrowUpRight className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+                      ) : isTransfer ? (
+                        <ArrowLeftRight className="w-4 h-4 text-sky-600 dark:text-sky-400 mt-0.5 shrink-0" />
                       ) : isWithdrawal ? (
                         <ArrowDownToLine className="w-4 h-4 text-[var(--capy-accent)] mt-0.5 shrink-0" />
                       ) : (
                         <ShoppingBag className="w-4 h-4 text-[var(--capy-accent)] mt-0.5 shrink-0" />
                       )}
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold truncate">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold break-words">
                           {isDeposit
                             ? `Deposit · ${tx.merchant}`
-                            : isWithdrawal
-                              ? `Withdraw · ${tx.merchant}`
-                              : tx.merchant}
+                            : isTransfer
+                              ? `Transfer · ${tx.merchant}`
+                              : isWithdrawal
+                                ? `Withdraw · ${tx.merchant}`
+                                : tx.merchant}
                         </p>
-                        <p className="text-xs text-[var(--capy-text-muted)] truncate">
+                        <p className="text-xs text-[var(--capy-text-muted)] break-words">
                           {timePart ? `${timePart} · ` : ''}
-                          {tx.platform} · {tx.category} · {tx.sourceLabel}
+                          {isTransfer
+                            ? `${tx.sourceLabel} → ${tx.targetLabel || tx.merchant}${tx.fee ? ` · Fee ${formatPHP(tx.fee)}` : ''}`
+                            : `${tx.platform} · ${tx.category} · ${tx.sourceLabel}${isWithdrawal && tx.fee ? ` · Fee ${formatPHP(tx.fee)}` : ''}`}
                         </p>
                         {tx.notes && (
-                          <p className="text-[11px] text-[var(--capy-text-muted)] mt-0.5 truncate">{tx.notes}</p>
+                          <p className="text-[11px] text-[var(--capy-text-muted)] mt-0.5 break-words">{tx.notes}</p>
                         )}
                       </div>
                     </div>
                     <span
-                      className={`text-sm font-bold font-mono-num shrink-0 ${
+                      className={`text-sm font-bold font-mono-num shrink-0 self-end min-[420px]:self-auto ${
                         isDeposit
                           ? 'text-emerald-700 dark:text-emerald-400'
-                          : isWithdrawal
-                            ? 'text-[var(--capy-accent)]'
-                            : ''
+                          : isTransfer
+                            ? 'text-sky-700 dark:text-sky-400'
+                            : isWithdrawal
+                              ? 'text-[var(--capy-accent)]'
+                              : ''
                       }`}
                     >
-                      {isDeposit ? '+' : isWithdrawal ? '⇄ ' : '-'}
+                      {isDeposit ? '+' : isWithdrawal || isTransfer ? '⇄ ' : '-'}
                       {formatPHP(tx.amount)}
                     </span>
                   </div>

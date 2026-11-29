@@ -8,6 +8,7 @@
 5. `userId` and `createdAt` are immutable after creation; `createdAt` and `updatedAt` must equal `request.time`.
 6. Once a `Pautang` or `BorrowedDebt` record reaches terminal status `'paid'`, further updates are rejected.
 7. `Installment.cardId` must reference an existing card under `/users/{userId}/creditCards/{cardId}` (when `billingSourceType` is `'card'` or omitted) or an existing shop billing profile under `/users/{userId}/shopAccounts/{shopId}` (when `billingSourceType` is `'shop'`).
+8. Optional numeric boundaries (`madnessLimit`, `fee` `0..100000000`), bounded `allowedInstallmentTerms` lists (max 10 integers `1..60`), `limitScope` (`'regular' | 'madness'`), `firstPaymentDate` (`<=10` chars), and `transfer` transaction metadata (`targetLabel <= 80` chars) are strictly validated in Firestore rules.
 
 ## 2. The "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
 1. **Cross-User Read/List**: User B attempts `get` or `list` on `/users/userA/accounts`.

@@ -43,7 +43,7 @@ export const AuthScreen: React.FC = () => {
   if (authMode === 'needs_verification' && firebaseUser) {
     return (
       <div className="min-h-screen flex items-center justify-center p-4 bg-[var(--capy-bg)] text-[var(--capy-text)]">
-        <div className="w-full max-w-md rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-6 sm:p-8 space-y-5 shadow-sm text-center">
+        <div className="w-full max-w-md rounded-3xl glass-surface p-6 sm:p-8 space-y-5 text-center">
           <div className="flex flex-col items-center gap-2">
             <CapybaraCoinLogo size="md" />
             <h1 className="text-xl font-bold tracking-tight">Verify your email</h1>
@@ -108,7 +108,7 @@ export const AuthScreen: React.FC = () => {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-[var(--capy-bg)] text-[var(--capy-text)]">
-      <div className="w-full max-w-md rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-6 sm:p-8 space-y-5 shadow-sm">
+      <div className="w-full max-w-md rounded-3xl glass-surface p-6 sm:p-8 space-y-5">
         {/* Centered Cute Animated Capybara Coin Logo & Brand */}
         <div className="flex flex-col items-center text-center space-y-1.5">
           <CapybaraCoinLogo size="lg" />

@@ -3,15 +3,17 @@ export type ThemeMode = 'light' | 'dark';
 export type BgPreset = 'sand' | 'sage' | 'lavender' | 'slate' | 'classic' | 'custom';
 export type CutoffCycle = '15th' | '30th';
 export type AccountType = 'cash' | 'ewallet' | 'bank';
-export type TransactionType = 'expense' | 'income' | 'card_charge' | 'payment';
+export type TransactionType = 'expense' | 'income' | 'card_charge' | 'payment' | 'transfer';
 export type PaymentMethod = 'cash' | 'ewallet' | 'bank' | 'credit_card' | 'spaylater' | 'lazpaylater' | 'shop_paylater' | 'cod';
 export type BillCategory = 'utility' | 'housing' | 'government' | 'subscription' | 'other';
 export type PautangStatus = 'unpaid' | 'partial' | 'paid';
 export type InstallmentKind = 'purchase' | 'cash_advance';
 export type BillingSourceType = 'card' | 'shop';
 export type BillPaymentMethodType = 'account' | 'credit_card';
+export type LimitScope = 'regular' | 'madness';
 
 export const INSTALLMENT_TERM_PRESETS = [3, 6, 9, 12, 18, 24, 36, 48, 60] as const;
+export const BNPL_TERM_PRESETS = [1, 3, 6, 9, 12] as const;
 
 export interface UserWorkspace {
   userId: string;
@@ -50,6 +52,8 @@ export interface CreditCard {
   cardName: string;
   last4: string;
   totalLimit: number;
+  hasMadnessLimit?: boolean;
+  madnessLimit?: number;
   soaDay: number;
   dueDay: number;
   cutoffAssignment: CutoffCycle;
@@ -66,6 +70,8 @@ export interface ShopBillingAccount {
   userId: string;
   platformName: string;
   hasSoaDue: boolean;
+  installmentEnabled?: boolean;
+  allowedInstallmentTerms?: number[];
   billingLabel: string;
   totalLimit: number;
   soaDay: number;
@@ -89,6 +95,7 @@ export interface Installment {
   totalAmount: number;
   monthlyAmortization: number;
   startDate: string;
+  firstPaymentDate?: string;
   totalTerms: number;
   paidTerms: number;
   isBorrowed: boolean;
@@ -96,6 +103,7 @@ export interface Installment {
   borrowerPaidCurrentMonth: boolean;
   cutoffOverride: 'card_default' | CutoffCycle;
   installmentKind?: InstallmentKind;
+  limitScope?: LimitScope;
   depositAccountId?: string;
   isSample: boolean;
   createdAt?: unknown;
@@ -107,12 +115,15 @@ export interface Transaction {
   userId: string;
   type: TransactionType;
   amount: number;
+  fee?: number;
   category: string;
   merchant: string;
   platform: string;
   paymentMethod: PaymentMethod;
   sourceId: string;
   sourceLabel: string;
+  targetLabel?: string;
+  limitScope?: LimitScope;
   dateISO: string;
   notes: string;
   isForSomeoneElse: boolean;
@@ -179,7 +190,8 @@ export interface BorrowedDebt {
   updatedAt?: unknown;
 }
 
-export type ActiveTab = 'dashboard' | 'wallets' | 'expenses' | 'calendar' | 'bills' | 'settings';
+export type ExpensesSubTab = 'spend' | 'bills' | 'pautang' | 'borrowed';
+export type ActiveTab = 'dashboard' | 'wallets' | 'expenses' | 'calendar' | 'settings';
 
 export interface SplitBillParticipant {
   id: string;
@@ -246,6 +258,7 @@ export const FIELD_LIMITS = {
   notes: 240,
   borrowerName: 60,
   lenderName: 60,
+  targetLabel: 80,
   billName: 80,
   billNotes: 160,
   last4: 4,

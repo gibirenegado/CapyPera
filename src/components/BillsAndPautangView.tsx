@@ -32,7 +32,11 @@ import {
   type RecurringBill,
 } from '../types/finance';
 
-export const BillsAndPautangView: React.FC = () => {
+interface BillsAndPautangViewProps {
+  controlledTab?: 'bills' | 'pautang' | 'borrowed';
+}
+
+export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ controlledTab }) => {
   const {
     accounts,
     creditCards,
@@ -50,7 +54,8 @@ export const BillsAndPautangView: React.FC = () => {
     deleteBorrowedDebt,
   } = useFinance();
 
-  const [subTab, setSubTab] = useState<'bills' | 'pautang' | 'borrowed'>('bills');
+  const [internalSubTab, setInternalSubTab] = useState<'bills' | 'pautang' | 'borrowed'>('bills');
+  const subTab = controlledTab ?? internalSubTab;
 
   // Bill modal
   const [showBillModal, setShowBillModal] = useState(false);
@@ -244,71 +249,90 @@ export const BillsAndPautangView: React.FC = () => {
   const govContributions = recurringBills.filter((b) => b.category === 'government');
 
   return (
-    <div className="space-y-6">
-      {/* Sub-Navigation Switch */}
+    <div className={controlledTab ? 'space-y-5' : 'space-y-6 pb-16'}>
+      {/* Sub-Navigation / Contextual Action Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex flex-wrap p-1 rounded-xl bg-[var(--capy-surface-muted)] self-start gap-1">
-          <button
-            type="button"
-            onClick={() => setSubTab('bills')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-              subTab === 'bills'
-                ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                : 'text-[var(--capy-text-muted)]'
-            }`}
-          >
-            Bills & Gov’t
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('pautang')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-              subTab === 'pautang'
-                ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                : 'text-[var(--capy-text-muted)]'
-            }`}
-          >
-            Pautang (Lent) · {pautang.filter((p) => p.status !== 'paid').length}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('borrowed')}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-              subTab === 'borrowed'
-                ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                : 'text-[var(--capy-text-muted)]'
-            }`}
-          >
-            Borrowed (Utang) · {borrowedDebts.filter((d) => d.status !== 'paid').length}
-          </button>
-        </div>
+        {controlledTab ? (
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-bold tracking-tight">
+              {subTab === 'bills'
+                ? 'Recurring Bills & Gov’t Contributions'
+                : subTab === 'pautang'
+                  ? 'Pautang (Money Lent & Receivables)'
+                  : 'Borrowed Money (Utang Payable)'}
+            </h2>
+            <p className="text-xs text-[var(--capy-text-muted)]">
+              {subTab === 'bills'
+                ? 'Track utilities, rent, subscriptions, SSS, Pag-IBIG, and PhilHealth dues'
+                : subTab === 'pautang'
+                  ? 'Track money lent out, partial repayments, and overdue collectibles'
+                  : 'Track personal loans borrowed from others and repayments'}
+            </p>
+          </div>
+        ) : (
+          <div className="inline-flex flex-wrap p-1 rounded-xl bg-[var(--capy-surface-muted)] self-start gap-1">
+            <button
+              type="button"
+              onClick={() => setInternalSubTab('bills')}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                subTab === 'bills'
+                  ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
+                  : 'text-[var(--capy-text-muted)]'
+              }`}
+            >
+              Bills &amp; Gov’t
+            </button>
+            <button
+              type="button"
+              onClick={() => setInternalSubTab('pautang')}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                subTab === 'pautang'
+                  ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
+                  : 'text-[var(--capy-text-muted)]'
+              }`}
+            >
+              Pautang (Lent) · {pautang.filter((p) => p.status !== 'paid').length}
+            </button>
+            <button
+              type="button"
+              onClick={() => setInternalSubTab('borrowed')}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                subTab === 'borrowed'
+                  ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
+                  : 'text-[var(--capy-text-muted)]'
+              }`}
+            >
+              Borrowed (Utang) · {borrowedDebts.filter((d) => d.status !== 'paid').length}
+            </button>
+          </div>
+        )}
 
         {subTab === 'bills' ? (
           <button
             type="button"
             onClick={() => openBillModal()}
-            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
-            Add Bill / Contribution
+            <span>Add Bill / Contribution</span>
           </button>
         ) : subTab === 'pautang' ? (
           <button
             type="button"
             onClick={() => setShowPautangModal(true)}
-            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
-            Record Pautang
+            <span>Record Pautang</span>
           </button>
         ) : (
           <button
             type="button"
             onClick={() => setShowBorrowedModal(true)}
-            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
-            Record Borrowed
+            <span>Record Borrowed</span>
           </button>
         )}
       </div>
@@ -316,7 +340,7 @@ export const BillsAndPautangView: React.FC = () => {
       {subTab === 'bills' ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Utilities & Housing */}
-          <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+          <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-[var(--capy-accent-soft)] flex items-center justify-center">
                 <Receipt className="w-4 h-4 text-[var(--capy-accent)]" />
@@ -343,18 +367,18 @@ export const BillsAndPautangView: React.FC = () => {
                     bill.lastPaidDate.startsWith(bill.lastPaidMonth) &&
                     Number(bill.lastPaidDate.slice(8, 10)) < bill.dueDay;
                   return (
-                    <div key={bill.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div key={bill.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-semibold truncate">{bill.name}</p>
+                          <p className="text-sm font-semibold break-words">{bill.name}</p>
                           {linkedCard && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] text-[10px] font-semibold">
-                              <CardIcon className="w-3 h-3" />
-                              {linkedCard.bankName} {linkedCard.cardName}
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] text-[10px] font-semibold max-w-full truncate">
+                              <CardIcon className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{linkedCard.bankName} {linkedCard.cardName}</span>
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-[var(--capy-text-muted)] font-mono-num">
+                        <p className="text-xs text-[var(--capy-text-muted)] font-mono-num break-words mt-0.5">
                           Due {bill.dueDay}th · {bill.cutoffCycle} Cutoff ·{' '}
                           {isPaid
                             ? `Paid for ${formatMonthLabel(bill.lastPaidMonth)}${
@@ -414,7 +438,7 @@ export const BillsAndPautangView: React.FC = () => {
           </section>
 
           {/* Government Statutory & Voluntary Contributions */}
-          <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+          <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-[var(--capy-accent-soft)] flex items-center justify-center">
                 <Landmark className="w-4 h-4 text-[var(--capy-accent)]" />
@@ -443,18 +467,18 @@ export const BillsAndPautangView: React.FC = () => {
                     bill.lastPaidDate.startsWith(bill.lastPaidMonth) &&
                     Number(bill.lastPaidDate.slice(8, 10)) < bill.dueDay;
                   return (
-                    <div key={bill.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div key={bill.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-semibold truncate">{bill.name}</p>
+                          <p className="text-sm font-semibold break-words">{bill.name}</p>
                           {linkedCard && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] text-[10px] font-semibold">
-                              <CardIcon className="w-3 h-3" />
-                              {linkedCard.bankName} {linkedCard.cardName}
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] text-[10px] font-semibold max-w-full truncate">
+                              <CardIcon className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{linkedCard.bankName} {linkedCard.cardName}</span>
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-[var(--capy-text-muted)] font-mono-num">
+                        <p className="text-xs text-[var(--capy-text-muted)] font-mono-num break-words mt-0.5">
                           Due {bill.dueDay}th · {bill.cutoffCycle} Cutoff ·{' '}
                           {isPaid
                             ? `Paid for ${formatMonthLabel(bill.lastPaidMonth)}${
@@ -516,30 +540,30 @@ export const BillsAndPautangView: React.FC = () => {
       ) : subTab === 'pautang' ? (
         /* Pautang / Money Lent Tracker */
         <div className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-4">
-              <span className="text-xs text-[var(--capy-text-muted)]">Total Uncollected Pautang</span>
-              <p className="mt-1 text-2xl font-bold font-mono-num text-emerald-700 dark:text-emerald-400">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <div className="rounded-2xl glass-surface p-4 min-w-0">
+              <span className="text-xs text-[var(--capy-text-muted)] block">Total Uncollected Pautang</span>
+              <p className="mt-1 text-xl sm:text-2xl font-bold font-mono-num text-emerald-700 dark:text-emerald-400 break-words">
                 {formatPHP(pautangTotals.outstanding)}
               </p>
             </div>
-            <div className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-4">
-              <span className="text-xs text-[var(--capy-text-muted)]">Overdue Receivables</span>
-              <p className="mt-1 text-2xl font-bold font-mono-num text-amber-600 dark:text-amber-400">
+            <div className="rounded-2xl glass-surface p-4 min-w-0">
+              <span className="text-xs text-[var(--capy-text-muted)] block">Overdue Receivables</span>
+              <p className="mt-1 text-xl sm:text-2xl font-bold font-mono-num text-amber-600 dark:text-amber-400 break-words">
                 {formatPHP(pautangTotals.overdue)}
               </p>
             </div>
-            <div className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-4">
-              <span className="text-xs text-[var(--capy-text-muted)]">Active Borrowers</span>
-              <p className="mt-1 text-2xl font-bold font-mono-num">
+            <div className="rounded-2xl glass-surface p-4 min-w-0">
+              <span className="text-xs text-[var(--capy-text-muted)] block">Active Borrowers</span>
+              <p className="mt-1 text-xl sm:text-2xl font-bold font-mono-num">
                 {pautang.filter((p) => p.status !== 'paid').length}
               </p>
             </div>
           </div>
 
-          <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+          <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2.5">
-              <HandCoins className="w-5 h-5 text-[var(--capy-accent)]" />
+              <HandCoins className="w-5 h-5 text-[var(--capy-accent)] shrink-0" />
               <h2 className="text-lg font-bold tracking-tight">Money Lent & Receivables Ledger</h2>
             </div>
 
@@ -555,11 +579,11 @@ export const BillsAndPautangView: React.FC = () => {
                   return (
                     <div
                       key={item.id}
-                      className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0"
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-bold">{item.borrowerName}</span>
+                          <span className="text-sm font-bold break-words">{item.borrowerName}</span>
                           {isOverdue && (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
                               <AlertTriangle className="w-3.5 h-3.5" />
@@ -570,40 +594,42 @@ export const BillsAndPautangView: React.FC = () => {
                             · {item.status === 'paid' ? 'Paid in full' : item.status === 'partial' ? 'Partially Paid' : 'Unpaid'}
                           </span>
                         </div>
-                        <p className="text-xs text-[var(--capy-text-muted)] font-mono-num">
+                        <p className="text-xs text-[var(--capy-text-muted)] font-mono-num break-words">
                           Lent {formatPHP(item.amountLent)} on {item.dateLent} · Due {item.plannedPaymentDate} · Paid {formatPHP(item.amountPaid)}
                         </p>
                         {item.notes && (
-                          <p className="text-xs text-[var(--capy-text-muted)]">{item.notes}</p>
+                          <p className="text-xs text-[var(--capy-text-muted)] break-words">{item.notes}</p>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <div className="text-right mr-1">
+                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
+                        <div className="text-left sm:text-right mr-1 min-w-0">
                           <span className="text-[11px] text-[var(--capy-text-muted)] block">Remaining</span>
                           <span className="text-sm font-bold font-mono-num">{formatPHP(remaining)}</span>
                         </div>
-                        {item.status !== 'paid' && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {item.status !== 'paid' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCollectingPautang(item);
+                                setCollectAmount(String(remaining));
+                                setCollectAccountId(item.sourceAccountId || accounts[0]?.id || '');
+                              }}
+                              className="min-h-[36px] px-3 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
+                            >
+                              Record Payment
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => {
-                              setCollectingPautang(item);
-                              setCollectAmount(String(remaining));
-                              setCollectAccountId(item.sourceAccountId || accounts[0]?.id || '');
-                            }}
-                            className="min-h-[36px] px-3 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
+                            onClick={() => deletePautang(item.id)}
+                            aria-label={`Delete ${item.borrowerName}`}
+                            className="p-2 rounded-lg text-[var(--capy-text-muted)] hover:text-rose-600"
                           >
-                            Record Payment
+                            <Trash2 className="w-4 h-4" />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => deletePautang(item.id)}
-                          aria-label={`Delete ${item.borrowerName}`}
-                          className="p-2 rounded-lg text-[var(--capy-text-muted)] hover:text-rose-600"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -615,31 +641,31 @@ export const BillsAndPautangView: React.FC = () => {
       ) : (
         /* Borrowed Money / Utang Payable Tracker */
         <div className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-4">
-              <span className="text-xs text-[var(--capy-text-muted)]">Total Borrowed Owed</span>
-              <p className="mt-1 text-2xl font-bold font-mono-num text-rose-700 dark:text-rose-400">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <div className="rounded-2xl glass-surface p-4 min-w-0">
+              <span className="text-xs text-[var(--capy-text-muted)] block">Total Borrowed Owed</span>
+              <p className="mt-1 text-xl sm:text-2xl font-bold font-mono-num text-rose-700 dark:text-rose-400 break-words">
                 {formatPHP(borrowedTotals.outstanding)}
               </p>
             </div>
-            <div className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-4">
-              <span className="text-xs text-[var(--capy-text-muted)]">Overdue Payables</span>
-              <p className="mt-1 text-2xl font-bold font-mono-num text-amber-600 dark:text-amber-400">
+            <div className="rounded-2xl glass-surface p-4 min-w-0">
+              <span className="text-xs text-[var(--capy-text-muted)] block">Overdue Payables</span>
+              <p className="mt-1 text-xl sm:text-2xl font-bold font-mono-num text-amber-600 dark:text-amber-400 break-words">
                 {formatPHP(borrowedTotals.overdue)}
               </p>
             </div>
-            <div className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-4">
-              <span className="text-xs text-[var(--capy-text-muted)]">Active Lenders</span>
-              <p className="mt-1 text-2xl font-bold font-mono-num">
+            <div className="rounded-2xl glass-surface p-4 min-w-0">
+              <span className="text-xs text-[var(--capy-text-muted)] block">Active Lenders</span>
+              <p className="mt-1 text-xl sm:text-2xl font-bold font-mono-num">
                 {borrowedDebts.filter((d) => d.status !== 'paid').length}
               </p>
             </div>
           </div>
 
-          <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+          <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2.5">
-              <HandCoins className="w-5 h-5 text-rose-600 dark:text-rose-400" />
-              <div>
+              <HandCoins className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0" />
+              <div className="min-w-0">
                 <h2 className="text-lg font-bold tracking-tight">Money Borrowed from Others (Utang Ledger)</h2>
                 <p className="text-xs text-[var(--capy-text-muted)]">
                   Track personal loans or cash you borrowed from family, friends, or colleagues
@@ -659,11 +685,11 @@ export const BillsAndPautangView: React.FC = () => {
                   return (
                     <div
                       key={debt.id}
-                      className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0"
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-bold">{debt.lenderName}</span>
+                          <span className="text-sm font-bold break-words">{debt.lenderName}</span>
                           {isOverdue && (
                             <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
                               <AlertTriangle className="w-3.5 h-3.5" />
@@ -674,42 +700,44 @@ export const BillsAndPautangView: React.FC = () => {
                             · {debt.status === 'paid' ? 'Paid in full' : debt.status === 'partial' ? 'Partially Paid' : 'Unpaid'}
                           </span>
                         </div>
-                        <p className="text-xs text-[var(--capy-text-muted)] font-mono-num">
+                        <p className="text-xs text-[var(--capy-text-muted)] font-mono-num break-words">
                           Borrowed {formatPHP(debt.amountBorrowed)} on {debt.dateBorrowed} · Due {debt.dueDate} · Repaid {formatPHP(debt.amountRepaid)}
                         </p>
                         {debt.notes && (
-                          <p className="text-xs text-[var(--capy-text-muted)]">{debt.notes}</p>
+                          <p className="text-xs text-[var(--capy-text-muted)] break-words">{debt.notes}</p>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <div className="text-right mr-1">
+                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
+                        <div className="text-left sm:text-right mr-1 min-w-0">
                           <span className="text-[11px] text-[var(--capy-text-muted)] block">Remaining</span>
                           <span className="text-sm font-bold font-mono-num text-rose-700 dark:text-rose-400">
                             {formatPHP(remaining)}
                           </span>
                         </div>
-                        {debt.status !== 'paid' && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {debt.status !== 'paid' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRepayingDebt(debt);
+                                setRepayAmount(String(remaining));
+                                setRepayAccountId(debt.depositAccountId || accounts[0]?.id || '');
+                              }}
+                              className="min-h-[36px] px-3 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
+                            >
+                              Record Repayment
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => {
-                              setRepayingDebt(debt);
-                              setRepayAmount(String(remaining));
-                              setRepayAccountId(debt.depositAccountId || accounts[0]?.id || '');
-                            }}
-                            className="min-h-[36px] px-3 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
+                            onClick={() => deleteBorrowedDebt(debt.id)}
+                            aria-label={`Delete ${debt.lenderName}`}
+                            className="p-2 rounded-lg text-[var(--capy-text-muted)] hover:text-rose-600"
                           >
-                            Record Repayment
+                            <Trash2 className="w-4 h-4" />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => deleteBorrowedDebt(debt.id)}
-                          aria-label={`Delete ${debt.lenderName}`}
-                          className="p-2 rounded-lg text-[var(--capy-text-muted)] hover:text-rose-600"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -722,11 +750,16 @@ export const BillsAndPautangView: React.FC = () => {
 
       {/* Add/Edit Bill Modal */}
       {showBillModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4 overflow-y-auto">
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4 my-auto">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowBillModal(false);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">{editingBill ? 'Edit Recurring Bill' : 'Add Recurring Bill'}</h3>
-              <button type="button" onClick={() => setShowBillModal(false)} className="p-2 rounded-xl">
+              <button type="button" onClick={() => setShowBillModal(false)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -743,8 +776,8 @@ export const BillsAndPautangView: React.FC = () => {
                   className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Category</label>
                   <select
                     value={billCategory}
@@ -758,7 +791,7 @@ export const BillsAndPautangView: React.FC = () => {
                     <option value="other">Other</option>
                   </select>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Amount (₱)</label>
                   <input
                     type="number"
@@ -771,8 +804,8 @@ export const BillsAndPautangView: React.FC = () => {
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Due Day (1-31)</label>
                   <input
                     type="number"
@@ -784,7 +817,7 @@ export const BillsAndPautangView: React.FC = () => {
                     className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Salary Cutoff</label>
                   <select
                     value={billCutoff}
@@ -799,41 +832,29 @@ export const BillsAndPautangView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1.5">
+                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                   Payment Method
                 </label>
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--capy-surface-muted)]">
-                  <button
-                    type="button"
-                    onClick={() => setBillPaymentMethodType('account')}
-                    className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
-                      billPaymentMethodType === 'account'
-                        ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                        : 'text-[var(--capy-text-muted)]'
-                    }`}
-                  >
-                    Wallet / Bank
-                  </button>
-                  <button
-                    type="button"
-                    disabled={creditCards.length === 0}
-                    onClick={() => {
-                      setBillPaymentMethodType('credit_card');
+                <select
+                  value={billPaymentMethodType}
+                  onChange={(e) => {
+                    const next = e.target.value as BillPaymentMethodType;
+                    setBillPaymentMethodType(next);
+                    if (next === 'credit_card') {
                       const selectedCard = creditCards.find((c) => c.id === billDefaultCardId) || creditCards[0];
                       if (selectedCard) {
                         setBillDefaultCardId(selectedCard.id);
                         setBillCutoff(selectedCard.cutoffAssignment);
                       }
-                    }}
-                    className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors disabled:opacity-45 ${
-                      billPaymentMethodType === 'credit_card'
-                        ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                        : 'text-[var(--capy-text-muted)]'
-                    }`}
-                  >
-                    Credit Card
-                  </button>
-                </div>
+                    }
+                  }}
+                  className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm"
+                >
+                  <option value="account">Wallet / Bank</option>
+                  <option value="credit_card" disabled={creditCards.length === 0}>
+                    Credit Card{creditCards.length === 0 ? ' (No cards added)' : ''}
+                  </option>
+                </select>
               </div>
 
               {billPaymentMethodType === 'credit_card' && creditCards.length > 0 ? (
@@ -909,11 +930,16 @@ export const BillsAndPautangView: React.FC = () => {
 
       {/* Update Final Monthly Bill Amount Modal */}
       {updatingAmountBill && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4">
-          <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setUpdatingAmountBill(null);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Update {updatingAmountBill.name} Bill</h3>
-              <button type="button" onClick={() => setUpdatingAmountBill(null)} className="p-2 rounded-xl">
+              <button type="button" onClick={() => setUpdatingAmountBill(null)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -983,11 +1009,16 @@ export const BillsAndPautangView: React.FC = () => {
 
       {/* Mark Bill Paid Modal */}
       {payingBill && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4 overflow-y-auto">
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4 my-auto">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPayingBill(null);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Pay {payingBill.name}</h3>
-              <button type="button" onClick={() => setPayingBill(null)} className="p-2 rounded-xl">
+              <button type="button" onClick={() => setPayingBill(null)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1035,8 +1066,8 @@ export const BillsAndPautangView: React.FC = () => {
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                     Bill Month Covered
                   </label>
@@ -1048,7 +1079,7 @@ export const BillsAndPautangView: React.FC = () => {
                     className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-xs font-mono-num"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                     Payment Date
                   </label>
@@ -1070,34 +1101,19 @@ export const BillsAndPautangView: React.FC = () => {
                 )}
 
               <div>
-                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1.5">
+                <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                   Pay With
                 </label>
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--capy-surface-muted)] mb-2">
-                  <button
-                    type="button"
-                    onClick={() => setPayMethodType('account')}
-                    className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors ${
-                      payMethodType === 'account'
-                        ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                        : 'text-[var(--capy-text-muted)]'
-                    }`}
-                  >
-                    Wallet / Bank
-                  </button>
-                  <button
-                    type="button"
-                    disabled={creditCards.length === 0}
-                    onClick={() => setPayMethodType('credit_card')}
-                    className={`min-h-[36px] rounded-lg text-xs font-semibold transition-colors disabled:opacity-45 ${
-                      payMethodType === 'credit_card'
-                        ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                        : 'text-[var(--capy-text-muted)]'
-                    }`}
-                  >
-                    Credit Card
-                  </button>
-                </div>
+                <select
+                  value={payMethodType}
+                  onChange={(e) => setPayMethodType(e.target.value as BillPaymentMethodType)}
+                  className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm mb-2"
+                >
+                  <option value="account">Wallet / Bank</option>
+                  <option value="credit_card" disabled={creditCards.length === 0}>
+                    Credit Card{creditCards.length === 0 ? ' (No cards added)' : ''}
+                  </option>
+                </select>
 
                 {payMethodType === 'credit_card' && creditCards.length > 0 ? (
                   <select
@@ -1237,11 +1253,16 @@ export const BillsAndPautangView: React.FC = () => {
 
       {/* Add Pautang Modal */}
       {showPautangModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4">
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowPautangModal(false);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Record Pautang</h3>
-              <button type="button" onClick={() => setShowPautangModal(false)} className="p-2 rounded-xl">
+              <button type="button" onClick={() => setShowPautangModal(false)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1270,8 +1291,8 @@ export const BillsAndPautangView: React.FC = () => {
                   className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Date Lent</label>
                   <input
                     type="date"
@@ -1281,7 +1302,7 @@ export const BillsAndPautangView: React.FC = () => {
                     className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Planned Payment</label>
                   <input
                     type="date"
@@ -1348,11 +1369,16 @@ export const BillsAndPautangView: React.FC = () => {
 
       {/* Record Pautang Payment Modal */}
       {collectingPautang && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4">
-          <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCollectingPautang(null);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Collect from {collectingPautang.borrowerName}</h3>
-              <button type="button" onClick={() => setCollectingPautang(null)} className="p-2 rounded-xl">
+              <button type="button" onClick={() => setCollectingPautang(null)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1416,11 +1442,16 @@ export const BillsAndPautangView: React.FC = () => {
 
       {/* Add Borrowed Money Modal */}
       {showBorrowedModal && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4">
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowBorrowedModal(false);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Record Borrowed Money (Utang)</h3>
-              <button type="button" onClick={() => setShowBorrowedModal(false)} className="p-2 rounded-xl">
+              <button type="button" onClick={() => setShowBorrowedModal(false)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1449,8 +1480,8 @@ export const BillsAndPautangView: React.FC = () => {
                   className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Date Borrowed</label>
                   <input
                     type="date"
@@ -1460,7 +1491,7 @@ export const BillsAndPautangView: React.FC = () => {
                     className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm font-mono-num"
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">Target Repayment Date</label>
                   <input
                     type="date"
@@ -1527,11 +1558,16 @@ export const BillsAndPautangView: React.FC = () => {
 
       {/* Record Repayment Modal */}
       {repayingDebt && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs sm:p-4">
-          <div className="w-full sm:max-w-sm rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRepayingDebt(null);
+          }}
+        >
+          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Repay {repayingDebt.lenderName}</h3>
-              <button type="button" onClick={() => setRepayingDebt(null)} className="p-2 rounded-xl">
+              <button type="button" onClick={() => setRepayingDebt(null)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">
                 <X className="w-4 h-4" />
               </button>
             </div>

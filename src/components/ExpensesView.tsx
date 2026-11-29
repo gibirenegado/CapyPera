@@ -15,6 +15,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { BillsAndPautangView } from './BillsAndPautangView';
 import { ShopBillingModal } from './ShopBillingModal';
 import { SplitBillModal } from './SplitBillModal';
 import { TransactionHistoryModal } from './TransactionHistoryModal';
@@ -29,18 +30,29 @@ import {
   inferUpcomingCutoff,
 } from '../lib/financeMath';
 import {
+  BNPL_TERM_PRESETS,
   DEFAULT_SHOPPING_PLATFORMS,
   EXPENSE_CATEGORIES,
   FIELD_LIMITS,
   INSTALLMENT_TERM_PRESETS,
   type CutoffCycle,
+  type ExpensesSubTab,
   type InstallmentKind,
+  type LimitScope,
   type PaymentMethod,
   type SplitBillSummary,
   type TransactionType,
 } from '../types/finance';
 
-export const ExpensesView: React.FC = () => {
+interface ExpensesViewProps {
+  activeSubTab?: ExpensesSubTab;
+  onSubTabChange?: (tab: ExpensesSubTab) => void;
+}
+
+export const ExpensesView: React.FC<ExpensesViewProps> = ({
+  activeSubTab,
+  onSubTabChange,
+}) => {
   const {
     workspace,
     accounts,
@@ -48,6 +60,9 @@ export const ExpensesView: React.FC = () => {
     shopAccounts,
     installments,
     transactions,
+    recurringBills,
+    pautang,
+    borrowedDebts,
     addTransaction,
     recordSplitExpense,
     saveInstallment,
@@ -57,6 +72,13 @@ export const ExpensesView: React.FC = () => {
     addCustomPlatform,
     removeCustomPlatform,
   } = useFinance();
+
+  const [internalSubTab, setInternalSubTab] = useState<ExpensesSubTab>('spend');
+  const currentSubTab = activeSubTab ?? internalSubTab;
+  const handleSubTabChange = (tab: ExpensesSubTab) => {
+    setInternalSubTab(tab);
+    onSubTabChange?.(tab);
+  };
 
   // Entry Form State
   const [entryKind, setEntryKind] = useState<'expense' | 'online'>('expense');
@@ -74,9 +96,9 @@ export const ExpensesView: React.FC = () => {
           : 'ewallet'
   );
   const [sourceId, setSourceId] = useState<string>(() => accounts[0]?.id || creditCards[0]?.id || '');
+  const [limitScope, setLimitScope] = useState<LimitScope>('regular');
   const [dateISO, setDateISO] = useState<string>(() => getNowDateTimeLocal());
   const [notes, setNotes] = useState('');
-  const [cutoffCycle, setCutoffCycle] = useState<CutoffCycle>(() => inferUpcomingCutoff());
   const [isForSomeoneElse, setIsForSomeoneElse] = useState(false);
   const [borrowerName, setBorrowerName] = useState('');
   const [alsoCreatePautang, setAlsoCreatePautang] = useState(true);
@@ -89,6 +111,7 @@ export const ExpensesView: React.FC = () => {
   const [isInstallment, setIsInstallment] = useState(false);
   const [installmentKind, setInstallmentKind] = useState<InstallmentKind>('purchase');
   const [totalTerms, setTotalTerms] = useState('12');
+  const [firstPaymentDate, setFirstPaymentDate] = useState<string>(() => getTodayISO());
   const [customMonthlyAmort, setCustomMonthlyAmort] = useState('');
   const [addCashAdvanceDeposit, setAddCashAdvanceDeposit] = useState(true);
   const [depositAccountId, setDepositAccountId] = useState<string>(() => accounts[0]?.id || '');
@@ -163,6 +186,22 @@ export const ExpensesView: React.FC = () => {
   const matchedDirectShop = shopAccounts.find(
     (s) => s.platformName.trim().toLowerCase() === directShopPlatform.trim().toLowerCase()
   );
+  const selectedCardForScope =
+    paymentMethod === 'credit_card' && effectiveSourceId && effectiveSourceId !== 'bnpl-direct'
+      ? creditCards.find((c) => c.id === effectiveSourceId)
+      : undefined;
+  const effectiveCutoffCycle: CutoffCycle =
+    selectedCardForScope?.cutoffAssignment ||
+    (isBnplDirectCapable && effectiveSourceId === 'bnpl-direct' && matchedDirectShop?.hasSoaDue
+      ? matchedDirectShop.cutoffAssignment
+      : inferUpcomingCutoff());
+
+  const shopBnplTerms = useMemo(() => {
+    if (matchedDirectShop?.installmentEnabled && matchedDirectShop.allowedInstallmentTerms?.length) {
+      return [...matchedDirectShop.allowedInstallmentTerms].sort((a, b) => a - b);
+    }
+    return [...BNPL_TERM_PRESETS];
+  }, [matchedDirectShop]);
 
   const parsedAmount = parseFloat(amount) || 0;
   const parsedTerms = Math.min(60, Math.max(1, parseInt(totalTerms, 10) || 1));
@@ -253,7 +292,7 @@ export const ExpensesView: React.FC = () => {
     setEntryKind(kind);
     if (kind === 'online') {
       setCategory('Online Shopping');
-      setPlatform((prev) => (prev === 'In-Store' ? 'TikTok Shop' : prev));
+      setPlatform((prev) => (prev === 'In-Store' ? onlineShopNames[0] || 'TikTok Shop' : prev));
       setInstallmentKind('purchase');
     } else {
       setCategory((prev) => (prev === 'Online Shopping' ? 'Food & Dining' : prev));
@@ -263,12 +302,6 @@ export const ExpensesView: React.FC = () => {
 
   const handleSelectPlatform = (plat: string) => {
     setPlatform(plat);
-    const shopMatch = shopAccounts.find(
-      (s) => s.platformName.trim().toLowerCase() === plat.trim().toLowerCase()
-    );
-    if (shopMatch && shopMatch.hasSoaDue && effectiveSourceId === 'bnpl-direct') {
-      setCutoffCycle(shopMatch.cutoffAssignment);
-    }
   };
 
   const handlePaymentMethodChange = (pm: PaymentMethod) => {
@@ -277,43 +310,29 @@ export const ExpensesView: React.FC = () => {
       const cashAcc = accounts.find((a) => a.type === 'cash') || accounts[0];
       if (cashAcc) setSourceId(cashAcc.id);
       setIsInstallment(false);
+      setLimitScope('regular');
     } else if (pm === 'ewallet') {
       const ew = accounts.find((a) => a.type === 'ewallet') || accounts[0];
       if (ew) setSourceId(ew.id);
       setIsInstallment(false);
+      setLimitScope('regular');
     } else if (pm === 'bank') {
       const bk = accounts.find((a) => a.type === 'bank') || accounts[0];
       if (bk) setSourceId(bk.id);
       setIsInstallment(false);
+      setLimitScope('regular');
     } else if (pm === 'credit_card') {
       const targetCard = creditCards.find((c) => c.id === sourceId) || creditCards[0];
       if (targetCard) {
         setSourceId(targetCard.id);
-        setCutoffCycle(targetCard.cutoffAssignment);
+        if (!targetCard.hasMadnessLimit) setLimitScope('regular');
       }
     } else {
       setInstallmentKind('purchase');
       setSourceId('bnpl-direct');
+      setLimitScope('regular');
       if (pm === 'spaylater' && platform === 'In-Store') setPlatform('Shopee');
       if (pm === 'lazpaylater' && platform === 'In-Store') setPlatform('Lazada');
-      const targetPlat =
-        pm === 'spaylater'
-          ? platform !== 'In-Store'
-            ? platform
-            : 'Shopee'
-          : pm === 'lazpaylater'
-            ? platform !== 'In-Store'
-              ? platform
-              : 'Lazada'
-            : platform !== 'In-Store'
-              ? platform
-              : 'TikTok Shop';
-      const matchingShop = shopAccounts.find(
-        (s) => s.platformName.trim().toLowerCase() === targetPlat.toLowerCase()
-      );
-      if (matchingShop?.hasSoaDue) {
-        setCutoffCycle(matchingShop.cutoffAssignment);
-      }
     }
   };
 
@@ -331,16 +350,17 @@ export const ExpensesView: React.FC = () => {
                 : 'shop_paylater';
           setPaymentMethod(defaultBnpl);
           setSourceId('bnpl-direct');
-          const matchingShop = shopAccounts.find(
-            (s) => s.platformName.trim().toLowerCase() === platform.toLowerCase()
+          const shopMatch = shopAccounts.find(
+            (s) => s.platformName.trim().toLowerCase() === platform.trim().toLowerCase()
           );
-          if (matchingShop?.hasSoaDue) {
-            setCutoffCycle(matchingShop.cutoffAssignment);
+          if (shopMatch?.installmentEnabled && shopMatch.allowedInstallmentTerms?.length) {
+            setTotalTerms(String(shopMatch.allowedInstallmentTerms[0]));
+          } else {
+            setTotalTerms('3');
           }
         } else if (creditCards.length > 0) {
           setPaymentMethod('credit_card');
           setSourceId(creditCards[0].id);
-          setCutoffCycle(creditCards[0].cutoffAssignment);
         } else {
           setPaymentMethod('shop_paylater');
           setSourceId('bnpl-direct');
@@ -407,8 +427,12 @@ export const ExpensesView: React.FC = () => {
                 : 'Shop PayLater'
         : selectedAcc?.name || 'Cash / Wallet';
 
+      const finalPlatform = entryKind === 'online' ? platform : 'In-Store';
+      const resolvedLimitScope: LimitScope =
+        paymentMethod === 'credit_card' && selectedCard?.hasMadnessLimit ? limitScope : 'regular';
+
       const cleanMerchant =
-        merchant.trim() || (entryKind === 'online' ? `${platform} Order` : platform);
+        merchant.trim() || (entryKind === 'online' ? `${finalPlatform} Order` : 'Expense');
 
       if (splitBill && !isInstallment) {
         await recordSplitExpense({
@@ -417,16 +441,17 @@ export const ExpensesView: React.FC = () => {
             amount: numericAmount,
             category,
             merchant: cleanMerchant,
-            platform,
+            platform: finalPlatform,
             paymentMethod,
             sourceId: resolvedSourceId,
             sourceLabel,
+            ...(selectedCard?.hasMadnessLimit ? { limitScope: resolvedLimitScope } : {}),
             dateISO,
             notes,
             isForSomeoneElse: false,
             borrowerName: '',
             borrowerSettled: false,
-            cutoffCycle,
+            cutoffCycle: effectiveCutoffCycle,
             isBilled: false,
             isSample: false,
           },
@@ -440,7 +465,7 @@ export const ExpensesView: React.FC = () => {
           (installmentKind === 'cash_advance'
             ? 'Credit Cash Advance'
             : entryKind === 'online'
-              ? `${platform} Order`
+              ? `${finalPlatform} Order`
               : 'Installment Purchase');
 
         if (selectedCard) {
@@ -450,22 +475,23 @@ export const ExpensesView: React.FC = () => {
               billingSourceType: 'card',
               itemName: instItem,
               merchant:
-                entryKind === 'online' && platform !== 'In-Store'
-                  ? platform
+                entryKind === 'online' && finalPlatform !== 'In-Store'
+                  ? finalPlatform
                   : installmentKind === 'cash_advance'
                     ? selectedCard.bankName
-                    : merchant.trim() || platform,
+                    : merchant.trim() || finalPlatform,
               totalAmount: numericAmount,
               monthlyAmortization: finalMonthly,
               startDate: dateISO.slice(0, 10) || getTodayISO(),
+              firstPaymentDate: firstPaymentDate || dateISO.slice(0, 10) || getTodayISO(),
               totalTerms: parsedTerms,
               paidTerms: 0,
               isBorrowed: isForSomeoneElse,
               borrowerName: isForSomeoneElse ? borrowerName.trim() : '',
               borrowerPaidCurrentMonth: false,
-              cutoffOverride:
-                cutoffCycle === selectedCard.cutoffAssignment ? 'card_default' : cutoffCycle,
+              cutoffOverride: 'card_default',
               installmentKind,
+              limitScope: resolvedLimitScope,
               depositAccountId:
                 installmentKind === 'cash_advance' && addCashAdvanceDeposit
                   ? depositAccountId
@@ -490,13 +516,13 @@ export const ExpensesView: React.FC = () => {
             totalAmount: numericAmount,
             monthlyAmortization: finalMonthly,
             startDate: dateISO.slice(0, 10) || getTodayISO(),
+            firstPaymentDate: firstPaymentDate || dateISO.slice(0, 10) || getTodayISO(),
             totalTerms: parsedTerms,
             paidTerms: 0,
             isBorrowed: isForSomeoneElse,
             borrowerName: isForSomeoneElse ? borrowerName.trim() : '',
             borrowerPaidCurrentMonth: false,
-            cutoffOverride:
-              cutoffCycle === resolvedShopAccount.cutoffAssignment ? 'card_default' : cutoffCycle,
+            cutoffOverride: 'card_default',
             installmentKind: 'purchase',
             depositAccountId: '',
             isSample: false,
@@ -514,16 +540,17 @@ export const ExpensesView: React.FC = () => {
             amount: numericAmount,
             category,
             merchant: cleanMerchant,
-            platform,
+            platform: finalPlatform,
             paymentMethod,
             sourceId: resolvedSourceId,
             sourceLabel,
+            ...(selectedCard?.hasMadnessLimit ? { limitScope: resolvedLimitScope } : {}),
             dateISO,
             notes,
             isForSomeoneElse,
             borrowerName: isForSomeoneElse ? borrowerName : '',
             borrowerSettled: false,
-            cutoffCycle,
+            cutoffCycle: effectiveCutoffCycle,
             isBilled: false,
             isSample: false,
           },
@@ -538,8 +565,10 @@ export const ExpensesView: React.FC = () => {
       setIsForSomeoneElse(false);
       setBorrowerName('');
       setIsInstallment(false);
+      setLimitScope('regular');
       setCustomMonthlyAmort('');
       setDateISO(getNowDateTimeLocal());
+      setFirstPaymentDate(getTodayISO());
       setSavedBanner(`Saved ${cleanMerchant} (${formatPHP(numericAmount)})`);
       setTimeout(() => setSavedBanner(null), 3000);
     } catch (err) {
@@ -549,24 +578,77 @@ export const ExpensesView: React.FC = () => {
     }
   };
 
+  const activePautangCount = useMemo(
+    () => pautang.filter((p) => p.status !== 'paid').length,
+    [pautang]
+  );
+  const activeBorrowedCount = useMemo(
+    () => borrowedDebts.filter((d) => d.status !== 'paid').length,
+    [borrowedDebts]
+  );
+
   return (
-    <div className="space-y-6">
-      {/* Inline Expense / Online Order Entry Form */}
-      <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+    <div className="space-y-6 pb-16">
+      {/* Unified Expenses Hub Header & Sub-Tab Switcher */}
+      <section className="rounded-3xl glass-surface p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-[var(--capy-accent-soft)] flex items-center justify-center shrink-0">
               <Receipt className="w-4 h-4 text-[var(--capy-accent)]" />
             </div>
-            <div>
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight">Expenses & Online Orders</h1>
+            <div className="min-w-0">
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight">Expenses</h1>
               <p className="text-xs text-[var(--capy-text-muted)]">
-                Log expenses, bills, split bills, and online orders directly into your wallets & cards
+                Spend &amp; online orders, recurring bills, pautang collectibles, and borrowed money
               </p>
             </div>
           </div>
+          <span className="text-xs font-mono-num text-[var(--capy-text-muted)] shrink-0">
+            This Month Spend:{' '}
+            <strong className="text-[var(--capy-text)]">{formatPHP(monthlySpendTotal)}</strong>
+          </span>
+        </div>
 
-          <div className="inline-flex p-1 rounded-xl bg-[var(--capy-surface-muted)] self-start">
+        <div className="flex flex-wrap p-1 rounded-2xl bg-[var(--capy-surface-muted)] gap-1">
+          {(
+            [
+              { id: 'spend', label: 'Spend & Orders' },
+              { id: 'bills', label: `Recurring Bills · ${recurringBills.length}` },
+              { id: 'pautang', label: `Pautang (Lent) · ${activePautangCount}` },
+              { id: 'borrowed', label: `Borrowed (Utang) · ${activeBorrowedCount}` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => handleSubTabChange(tab.id)}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                currentSubTab === tab.id
+                  ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
+                  : 'text-[var(--capy-text-muted)] hover:text-[var(--capy-text)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {currentSubTab !== 'spend' ? (
+        <BillsAndPautangView controlledTab={currentSubTab} />
+      ) : (
+        <>
+      {/* Inline Expense / Online Order Entry Form */}
+      <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-bold tracking-tight">Log Spend or Online Order</h2>
+            <p className="text-xs text-[var(--capy-text-muted)]">
+              Record expenses, split bills, installments, and online orders directly into your wallets &amp; cards
+            </p>
+          </div>
+
+          <div className="inline-flex p-1 rounded-xl bg-[var(--capy-surface-muted)] self-start shrink-0">
             <button
               type="button"
               onClick={() => handleEntryKindSwitch('expense')}
@@ -595,8 +677,8 @@ export const ExpensesView: React.FC = () => {
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Amount + Split Bill Button */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
-            <div className="lg:col-span-5 rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] p-3.5 space-y-2">
-              <div className="flex items-center justify-between gap-2">
+            <div className="lg:col-span-5 rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] p-3.5 space-y-2 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-medium text-[var(--capy-text-muted)]">
                   {isInstallment ? 'Principal / Plan Amount (PHP)' : 'Amount (PHP)'}
                 </label>
@@ -604,7 +686,7 @@ export const ExpensesView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowSplitModal(true)}
-                    className={`min-h-[30px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-semibold border transition-colors ${
+                    className={`min-h-[30px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
                       splitBill
                         ? 'border-[var(--capy-accent)] bg-[var(--capy-accent-soft)] text-[var(--capy-accent)]'
                         : 'border-[var(--capy-border)] bg-[var(--capy-surface)] hover:bg-[var(--capy-surface-muted)]'
@@ -615,8 +697,8 @@ export const ExpensesView: React.FC = () => {
                   </button>
                 )}
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-2xl font-bold text-[var(--capy-accent)]">₱</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-2xl font-bold text-[var(--capy-accent)] shrink-0">₱</span>
                 <input
                   type="number"
                   step="0.01"
@@ -625,12 +707,12 @@ export const ExpensesView: React.FC = () => {
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="0.00"
-                  className="w-full bg-transparent text-2xl sm:text-3xl font-bold font-mono-num focus:outline-none"
+                  className="w-full min-w-0 bg-transparent text-2xl sm:text-3xl font-bold font-mono-num focus:outline-none"
                 />
               </div>
               {splitBill && (
-                <div className="rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
-                  <span className="text-[var(--capy-text-muted)] font-mono-num">
+                <div className="rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
+                  <span className="text-[var(--capy-text-muted)] font-mono-num break-words">
                     My Share: <strong className="text-[var(--capy-text)]">{formatPHP(splitBill.myShare)}</strong> · To Collect:{' '}
                     <strong className="text-emerald-700 dark:text-emerald-400">
                       {formatPHP(splitBill.othersShare)}
@@ -647,8 +729,8 @@ export const ExpensesView: React.FC = () => {
               )}
             </div>
 
-            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+            <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+              <div className="min-w-0">
                 <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                   {isInstallment && installmentKind === 'cash_advance'
                     ? 'Cash Advance Label'
@@ -721,12 +803,8 @@ export const ExpensesView: React.FC = () => {
                   onChange={(e) => {
                     const val = e.target.value;
                     setSourceId(val);
-                    if (val === 'bnpl-direct' && matchedDirectShop?.hasSoaDue) {
-                      setCutoffCycle(matchedDirectShop.cutoffAssignment);
-                    } else if (isCardSource) {
-                      const card = creditCards.find((c) => c.id === val);
-                      if (card) setCutoffCycle(card.cutoffAssignment);
-                    }
+                    const nextCard = creditCards.find((c) => c.id === val);
+                    if (!nextCard?.hasMadnessLimit) setLimitScope('regular');
                   }}
                   className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--capy-accent)]"
                 >
@@ -751,32 +829,45 @@ export const ExpensesView: React.FC = () => {
             </div>
           </div>
 
-          {/* Platform / Store Selector */}
-          <div className="space-y-2">
-            <label className="flex items-center gap-1.5 text-xs font-medium text-[var(--capy-text-muted)]">
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span>Platform / Store</span>
-            </label>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {allPlatforms.map((plat) => (
-                <button
-                  key={plat}
-                  type="button"
-                  onClick={() => handleSelectPlatform(plat)}
-                  className={`min-h-[34px] px-3 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
-                    platform === plat
-                      ? 'bg-[var(--capy-accent)] text-white border-[var(--capy-accent)]'
-                      : 'border-[var(--capy-border)] bg-[var(--capy-bg)] text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]'
-                  }`}
-                >
-                  {plat}
-                </button>
-              ))}
+          {selectedCardForScope?.hasMadnessLimit && (selectedCardForScope.madnessLimit ?? 0) > 0 && (
+            <div>
+              <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                Credit Limit Bucket ({selectedCardForScope.bankName})
+              </label>
+              <select
+                value={limitScope}
+                onChange={(e) => setLimitScope(e.target.value as LimitScope)}
+                className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--capy-accent)]"
+              >
+                <option value="regular">Regular Credit Limit</option>
+                <option value="madness">Madness Limit (Bonus Limit)</option>
+              </select>
             </div>
-          </div>
+          )}
 
-          {/* Date, Schedule & Notes */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Platform / Store Dropdown (Online Order Only) */}
+          {entryKind === 'online' && (
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-medium text-[var(--capy-text-muted)] mb-1">
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>Platform / Store</span>
+              </label>
+              <select
+                value={platform === 'In-Store' ? onlineShopNames[0] || 'TikTok Shop' : platform}
+                onChange={(e) => handleSelectPlatform(e.target.value)}
+                className="w-full min-h-[44px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[var(--capy-accent)]"
+              >
+                {onlineShopNames.map((plat) => (
+                  <option key={plat} value={plat}>
+                    {plat}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Date & Notes */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                 Date & Time
@@ -787,28 +878,6 @@ export const ExpensesView: React.FC = () => {
                 onChange={(e) => setDateISO(e.target.value)}
                 className="w-full min-h-[42px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-xs font-mono-num"
               />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
-                Payday Allocation
-              </label>
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--capy-surface-muted)]">
-                {(['15th', '30th'] as CutoffCycle[]).map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setCutoffCycle(c)}
-                    className={`min-h-[34px] rounded-lg text-xs font-semibold transition-colors ${
-                      cutoffCycle === c
-                        ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                        : 'text-[var(--capy-text-muted)]'
-                    }`}
-                  >
-                    {c} Payday
-                  </button>
-                ))}
-              </div>
             </div>
 
             <div>
@@ -871,27 +940,63 @@ export const ExpensesView: React.FC = () => {
                     </div>
                   )}
 
-                  <div className="flex flex-wrap gap-1.5">
-                    {INSTALLMENT_TERM_PRESETS.map((term) => (
-                      <button
-                        key={term}
-                        type="button"
-                        onClick={() => {
-                          setTotalTerms(String(term));
-                          setCustomMonthlyAmort('');
+                  {isBnplDirectCapable && effectiveSourceId === 'bnpl-direct' ? (
+                    <div>
+                      <label className="block text-[11px] font-medium text-[var(--capy-text-muted)] mb-1">
+                        Shop BNPL Terms (months)
+                      </label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {shopBnplTerms.map((term) => (
+                          <button
+                            key={term}
+                            type="button"
+                            onClick={() => {
+                              setTotalTerms(String(term));
+                              setCustomMonthlyAmort('');
+                            }}
+                            className={`min-h-[32px] px-2.5 rounded-xl text-xs font-mono-num font-semibold border transition-colors whitespace-nowrap ${
+                              parsedTerms === term
+                                ? 'bg-[var(--capy-accent)] text-white border-[var(--capy-accent)]'
+                                : 'border-[var(--capy-border)] bg-[var(--capy-surface)] hover:bg-[var(--capy-surface-muted)]'
+                            }`}
+                          >
+                            {term} {term === 1 ? 'mo' : 'mos'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-[11px] text-[var(--capy-text-muted)] mb-1">
+                        Installment Term Preset
+                      </label>
+                      <select
+                        value={
+                          INSTALLMENT_TERM_PRESETS.includes(
+                            parsedTerms as (typeof INSTALLMENT_TERM_PRESETS)[number]
+                          )
+                            ? String(parsedTerms)
+                            : ''
+                        }
+                        onChange={(e) => {
+                          if (e.target.value) {
+                            setTotalTerms(e.target.value);
+                            setCustomMonthlyAmort('');
+                          }
                         }}
-                        className={`min-h-[28px] px-2 rounded-lg text-xs font-mono-num font-semibold border ${
-                          parsedTerms === term
-                            ? 'bg-[var(--capy-accent)] text-white border-[var(--capy-accent)]'
-                            : 'border-[var(--capy-border)] bg-[var(--capy-surface)]'
-                        }`}
+                        className="w-full min-h-[38px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 text-xs font-mono-num"
                       >
-                        {term}m
-                      </button>
-                    ))}
-                  </div>
+                        <option value="">Custom months ({parsedTerms} mos)</option>
+                        {INSTALLMENT_TERM_PRESETS.map((term) => (
+                          <option key={term} value={term}>
+                            {term} months
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
 
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <div>
                       <label className="block text-[11px] text-[var(--capy-text-muted)] mb-1">
                         Months (1–60)
@@ -939,6 +1044,17 @@ export const ExpensesView: React.FC = () => {
                         className="w-full min-h-[38px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 text-xs font-mono-num"
                       />
                     </div>
+                    <div>
+                      <label className="block text-[11px] text-[var(--capy-text-muted)] mb-1">
+                        First Payment Date
+                      </label>
+                      <input
+                        type="date"
+                        value={firstPaymentDate}
+                        onChange={(e) => setFirstPaymentDate(e.target.value)}
+                        className="w-full min-h-[38px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-2.5 text-xs font-mono-num"
+                      />
+                    </div>
                   </div>
 
                   {parsedAmount > 0 && (
@@ -947,7 +1063,7 @@ export const ExpensesView: React.FC = () => {
                       <strong className="text-[var(--capy-text)]">
                         {formatPHP(effectiveMonthlyAmort)}/mo
                       </strong>{' '}
-                      → added to <strong className="text-[var(--capy-accent)]">{cutoffCycle}</strong> cutoff & due
+                      · starts {firstPaymentDate || getTodayISO()}
                     </p>
                   )}
 
@@ -1062,18 +1178,18 @@ export const ExpensesView: React.FC = () => {
       {/* Clickable Online Shops & SOA Billing Strip */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-bold tracking-tight">Online Shops & PayLater SOA</h2>
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold tracking-tight">Online Shops &amp; PayLater SOA</h2>
             <p className="text-xs text-[var(--capy-text-muted)]">
-              Click any shop to configure optional SOA, due date, cutoff, and shop installments
+              Tap any shop to view, edit, or delete orders, and configure SOA, due date &amp; BNPL terms
             </p>
           </div>
-          <span className="text-xs font-mono-num text-[var(--capy-text-muted)]">
+          <span className="text-xs font-mono-num text-[var(--capy-text-muted)] shrink-0">
             This Month Spend: <strong className="text-[var(--capy-text)]">{formatPHP(monthlySpendTotal)}</strong>
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 min-[460px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
           {onlineShopNames.map((plat) => {
             const st = platformStats.get(plat) || { count: 0, total: 0, activeInstCount: 0 };
             const shopSum = shopSummaryByPlatform.get(plat.trim().toLowerCase());
@@ -1083,13 +1199,13 @@ export const ExpensesView: React.FC = () => {
                 key={plat}
                 type="button"
                 onClick={() => setActiveShopModal(plat)}
-                className={`text-left rounded-2xl border p-4 transition-colors space-y-2 ${
+                className={`text-left rounded-2xl p-4 transition-all space-y-2 min-w-0 overflow-hidden ${
                   platformFilter === plat
-                    ? 'border-[var(--capy-accent)] bg-[var(--capy-accent-soft)]'
-                    : 'border-[var(--capy-border)] bg-[var(--capy-surface)] hover:border-[var(--capy-accent)] hover:bg-[var(--capy-surface-muted)]'
+                    ? 'border border-[var(--capy-accent)] bg-[var(--capy-accent-soft)]'
+                    : 'glass-surface hover:border-[var(--capy-accent)]'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2 min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
                       className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -1102,8 +1218,8 @@ export const ExpensesView: React.FC = () => {
                   <ShoppingBag className="w-3.5 h-3.5 text-[var(--capy-text-muted)] shrink-0" />
                 </div>
 
-                <div>
-                  <p className="text-lg font-bold font-mono-num">{formatPHP(st.total)}</p>
+                <div className="min-w-0">
+                  <p className="text-base sm:text-lg font-bold font-mono-num break-words">{formatPHP(st.total)}</p>
                   <p className="text-[11px] text-[var(--capy-text-muted)]">
                     {st.count} {st.count === 1 ? 'order' : 'orders'}
                     {st.activeInstCount > 0 ? ` · ${st.activeInstCount} plan` : ''}
@@ -1111,12 +1227,12 @@ export const ExpensesView: React.FC = () => {
                 </div>
 
                 {hasSoa && shopSum ? (
-                  <div className="pt-2 border-t border-[var(--capy-border)] space-y-0.5 text-[11px]">
-                    <div className="flex items-center justify-between gap-1">
+                  <div className="pt-2 border-t border-[var(--capy-border)] space-y-0.5 text-[11px] min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-1 min-w-0">
                       <span className="font-semibold text-[var(--capy-accent)] truncate">
                         {shopSum.shop.billingLabel}
                       </span>
-                      <span className="font-mono-num font-bold">
+                      <span className="font-mono-num font-bold break-words">
                         {formatPHP(shopSum.monthlyDueRemaining)} due
                       </span>
                     </div>
@@ -1124,11 +1240,23 @@ export const ExpensesView: React.FC = () => {
                       SOA {formatOrdinalDay(shopSum.shop.soaDay)} · Due {formatOrdinalDay(shopSum.shop.dueDay)} ·{' '}
                       {shopSum.shop.cutoffAssignment}
                     </p>
+                    {shopSum.shop.installmentEnabled && (
+                      <p className="text-[10px] text-emerald-700 dark:text-emerald-400 font-mono-num truncate">
+                        BNPL: {(shopSum.shop.allowedInstallmentTerms || BNPL_TERM_PRESETS).join('/')}m
+                      </p>
+                    )}
                   </div>
                 ) : (
-                  <div className="pt-2 border-t border-[var(--capy-border)] flex items-center gap-1 text-[11px] text-[var(--capy-text-muted)]">
-                    <CalendarClock className="w-3 h-3 shrink-0" />
-                    <span>Tap to add SOA & Due</span>
+                  <div className="pt-2 border-t border-[var(--capy-border)] flex items-center justify-between gap-1 text-[11px] text-[var(--capy-text-muted)] min-w-0">
+                    <span className="inline-flex items-center gap-1 truncate">
+                      <CalendarClock className="w-3 h-3 shrink-0" />
+                      <span className="truncate">Tap for history &amp; SOA</span>
+                    </span>
+                    {shopSum?.shop.installmentEnabled && (
+                      <span className="text-[10px] font-mono-num text-emerald-700 dark:text-emerald-400 shrink-0">
+                        BNPL
+                      </span>
+                    )}
                   </div>
                 )}
               </button>
@@ -1138,7 +1266,7 @@ export const ExpensesView: React.FC = () => {
       </section>
 
       {/* Expense & Online Order History */}
-      <section className="rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4">
+      <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold tracking-tight">Expense History</h2>
@@ -1182,9 +1310,9 @@ export const ExpensesView: React.FC = () => {
           </div>
         </div>
 
-        {/* Search, Month & Custom Shop Adder */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
-          <div className="lg:col-span-5 relative">
+        {/* Search, Platform Filter, Month & Custom Shop Adder */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-center">
+          <div className="lg:col-span-4 relative">
             <Search className="w-4 h-4 text-[var(--capy-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -1195,7 +1323,22 @@ export const ExpensesView: React.FC = () => {
             />
           </div>
 
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-2">
+            <select
+              value={platformFilter}
+              onChange={(e) => setPlatformFilter(e.target.value)}
+              className="w-full min-h-[40px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-xs"
+            >
+              <option value="ALL">All Platforms</option>
+              {allPlatforms.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-2">
             <select
               value={monthFilter}
               onChange={(e) => setMonthFilter(e.target.value)}
@@ -1217,7 +1360,7 @@ export const ExpensesView: React.FC = () => {
               await addCustomPlatform(newPlatformName);
               setNewPlatformName('');
             }}
-            className="lg:col-span-4 flex items-center gap-2"
+            className="sm:col-span-2 lg:col-span-4 flex items-center gap-2"
           >
             <input
               type="text"
@@ -1234,35 +1377,6 @@ export const ExpensesView: React.FC = () => {
               Add Shop
             </button>
           </form>
-        </div>
-
-        {/* Platform Filter Chips */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setPlatformFilter('ALL')}
-            className={`min-h-[32px] px-3 rounded-xl text-xs font-semibold ${
-              platformFilter === 'ALL'
-                ? 'bg-[var(--capy-accent)] text-white'
-                : 'bg-[var(--capy-surface-muted)] text-[var(--capy-text)]'
-            }`}
-          >
-            All Platforms
-          </button>
-          {allPlatforms.map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setPlatformFilter(p)}
-              className={`min-h-[32px] px-3 rounded-xl text-xs font-semibold ${
-                platformFilter === p
-                  ? 'bg-[var(--capy-accent)] text-white'
-                  : 'bg-[var(--capy-surface-muted)] text-[var(--capy-text)]'
-              }`}
-            >
-              {p}
-            </button>
-          ))}
         </div>
 
         {(workspace.customPlatforms || []).length > 0 && (
@@ -1290,25 +1404,25 @@ export const ExpensesView: React.FC = () => {
         ) : (
           <div className="divide-y divide-[var(--capy-border)]">
             {filteredHistory.map((tx) => (
-              <div key={tx.id} className="py-3.5 flex items-center justify-between gap-3">
+              <div key={tx.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold truncate">{tx.merchant}</p>
-                  <p className="text-xs text-[var(--capy-text-muted)] truncate">
+                  <p className="text-sm font-semibold break-words">{tx.merchant}</p>
+                  <p className="text-xs text-[var(--capy-text-muted)] break-words">
                     {tx.platform} · {tx.category} · {tx.paymentMethod.toUpperCase()} ({tx.sourceLabel}) ·{' '}
                     {tx.dateISO.replace('T', ' ')}
                     {tx.isForSomeoneElse ? ` · For ${tx.borrowerName}` : ''}
                   </p>
                   {tx.notes && (
-                    <p className="text-[11px] text-[var(--capy-text-muted)] truncate mt-0.5">{tx.notes}</p>
+                    <p className="text-[11px] text-[var(--capy-text-muted)] break-words mt-0.5">{tx.notes}</p>
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
                   {tx.isForSomeoneElse && tx.type === 'card_charge' && (
                     <button
                       type="button"
                       onClick={() => toggleTransactionBorrowerSettled(tx.id)}
-                      className={`px-2.5 py-1 rounded-lg border text-xs font-medium ${
+                      className={`px-2.5 py-1 rounded-lg border text-xs font-medium whitespace-nowrap ${
                         tx.borrowerSettled
                           ? 'border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
                           : 'border-[var(--capy-border)] text-[var(--capy-text-muted)]'
@@ -1317,21 +1431,25 @@ export const ExpensesView: React.FC = () => {
                       {tx.borrowerSettled ? 'Settled' : 'Collect'}
                     </button>
                   )}
-                  <span className="text-sm font-bold font-mono-num">{formatPHP(tx.amount)}</span>
-                  <button
-                    type="button"
-                    onClick={() => deleteTransaction(tx.id)}
-                    aria-label={`Delete ${tx.merchant}`}
-                    className="p-2 rounded-lg text-[var(--capy-text-muted)] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
+                    <span className="text-sm font-bold font-mono-num">{formatPHP(tx.amount)}</span>
+                    <button
+                      type="button"
+                      onClick={() => deleteTransaction(tx.id)}
+                      aria-label={`Delete ${tx.merchant}`}
+                      className="p-2 rounded-lg text-[var(--capy-text-muted)] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
           </div>
         )}
       </section>
+        </>
+      )}
 
       <SplitBillModal
         open={showSplitModal}
@@ -1387,7 +1505,6 @@ export const ExpensesView: React.FC = () => {
                   plat === 'Shopee' ? 'spaylater' : plat === 'Lazada' ? 'lazpaylater' : 'shop_paylater'
                 );
                 setSourceId('bnpl-direct');
-                setCutoffCycle(matchedShop.cutoffAssignment);
               }
             }
             window.scrollTo({ top: 0, behavior: 'smooth' });

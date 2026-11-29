@@ -209,6 +209,35 @@ export function inferUpcomingCutoff(refDate = new Date()): CutoffCycle {
   return day <= 15 ? '15th' : '30th';
 }
 
+export function getEffectiveInstallmentBillingOffset(
+  inst: Installment,
+  targetMonthKey: string,
+  refMonthKey = getCurrentMonthKey()
+): number | null {
+  const firstMonth = (inst.firstPaymentDate || inst.startDate || '').slice(0, 7);
+  const effectiveStart = /^\d{4}-\d{2}$/.test(firstMonth) ? firstMonth : refMonthKey;
+  if (targetMonthKey < effectiveStart) return null;
+  const baseMonth = effectiveStart > refMonthKey ? effectiveStart : refMonthKey;
+  const termOffset = Math.max(0, monthKeyDiff(baseMonth, targetMonthKey));
+  if (inst.paidTerms + termOffset >= inst.totalTerms) return null;
+  return termOffset;
+}
+
+export function getInstallmentRemainingTermsForMonth(
+  inst: Installment,
+  targetMonthKey: string,
+  refMonthKey = getCurrentMonthKey()
+): number {
+  const firstMonth = (inst.firstPaymentDate || inst.startDate || '').slice(0, 7);
+  const effectiveStart = /^\d{4}-\d{2}$/.test(firstMonth) ? firstMonth : refMonthKey;
+  if (targetMonthKey < effectiveStart) {
+    return Math.max(0, inst.totalTerms - inst.paidTerms);
+  }
+  const baseMonth = effectiveStart > refMonthKey ? effectiveStart : refMonthKey;
+  const termOffset = Math.max(0, monthKeyDiff(baseMonth, targetMonthKey));
+  return Math.max(0, inst.totalTerms - (inst.paidTerms + termOffset));
+}
+
 export interface CardSummary {
   card: CreditCard;
   cycleInfo: CardBillingCycleInfo;
@@ -217,6 +246,11 @@ export interface CardSummary {
   totalUsed: number;
   availableCredit: number;
   utilizationPct: number;
+  hasMadnessLimit: boolean;
+  madnessLimit: number;
+  madnessUsed: number;
+  madnessAvailable: number;
+  madnessUtilizationPct: number;
   monthlyDueGross: number;
   monthlyDueRemaining: number;
   myShareDue: number;
@@ -234,25 +268,50 @@ export function computeCardSummaries(
   currentMonthKey = getCurrentMonthKey(),
   recurringBills: RecurringBill[] = []
 ): CardSummary[] {
-  const monthsAhead = Math.max(0, monthKeyDiff(getCurrentMonthKey(), currentMonthKey));
+  const refMonth = getCurrentMonthKey();
   return cards.map((card) => {
     const cycleInfo = getCardBillingCycleForSoaMonth(card, currentMonthKey);
     const activeInstallments = installments.filter(
-      (inst) => inst.cardId === card.id && inst.paidTerms + monthsAhead < inst.totalTerms
+      (inst) =>
+        inst.cardId === card.id &&
+        getInstallmentRemainingTermsForMonth(inst, currentMonthKey, refMonth) > 0
     );
 
-    const remainingInstallmentPrincipal = activeInstallments.reduce((sum, inst) => {
-      const remainingTerms = Math.max(0, inst.totalTerms - (inst.paidTerms + monthsAhead));
-      return sum + remainingTerms * inst.monthlyAmortization;
-    }, 0);
+    const billingInstallments = activeInstallments.filter(
+      (inst) => getEffectiveInstallmentBillingOffset(inst, currentMonthKey, refMonth) !== null
+    );
+
+    const hasMadnessLimit = Boolean(card.hasMadnessLimit && (card.madnessLimit ?? 0) > 0);
+    const madnessLimit = hasMadnessLimit ? Math.max(0, card.madnessLimit ?? 0) : 0;
+
+    let regularInstallmentPrincipal = 0;
+    let madnessInstallmentPrincipal = 0;
+    for (const inst of activeInstallments) {
+      const remainingTerms = getInstallmentRemainingTermsForMonth(inst, currentMonthKey, refMonth);
+      const principal = remainingTerms * inst.monthlyAmortization;
+      if (hasMadnessLimit && inst.limitScope === 'madness') {
+        madnessInstallmentPrincipal += principal;
+      } else {
+        regularInstallmentPrincipal += principal;
+      }
+    }
+    const remainingInstallmentPrincipal = regularInstallmentPrincipal + madnessInstallmentPrincipal;
 
     const cardTransactions = transactions.filter(
       (tx) => tx.type === 'card_charge' && tx.sourceId === card.id
     );
 
-    const unbilledChargesTotal = cardTransactions
-      .filter((tx) => !tx.isBilled)
-      .reduce((sum, tx) => sum + tx.amount, 0);
+    let regularUnbilled = 0;
+    let madnessUnbilled = 0;
+    for (const tx of cardTransactions) {
+      if (tx.isBilled) continue;
+      if (hasMadnessLimit && tx.limitScope === 'madness') {
+        madnessUnbilled += tx.amount;
+      } else {
+        regularUnbilled += tx.amount;
+      }
+    }
+    const unbilledChargesTotal = regularUnbilled + madnessUnbilled;
 
     const { startISO, endISO } = getSoaBillingWindow(currentMonthKey, card.soaDay);
     const currentCycleCharges = cardTransactions.filter((tx) => {
@@ -268,15 +327,15 @@ export function computeCardSummaries(
     );
     const cardRecurringBillsTotal = unpaidCardRecurringBills.reduce((sum, b) => sum + b.amount, 0);
 
-    const installmentMyShare = activeInstallments
+    const installmentMyShare = billingInstallments
       .filter((inst) => !inst.isBorrowed)
       .reduce((sum, inst) => sum + inst.monthlyAmortization, 0);
 
-    const installmentOthersShare = activeInstallments
+    const installmentOthersShare = billingInstallments
       .filter((inst) => inst.isBorrowed && !inst.borrowerPaidCurrentMonth)
       .reduce((sum, inst) => sum + inst.monthlyAmortization, 0);
 
-    const installmentOthersGross = activeInstallments
+    const installmentOthersGross = billingInstallments
       .filter((inst) => inst.isBorrowed)
       .reduce((sum, inst) => sum + inst.monthlyAmortization, 0);
 
@@ -304,12 +363,20 @@ export function computeCardSummaries(
 
     const monthlyDueRemaining = Math.max(0, monthlyDueGross - paidThisMonth);
 
-    const totalUsed = Math.max(
-      0,
-      remainingInstallmentPrincipal + unbilledChargesTotal - paidThisMonth
-    );
+    const regularGross = regularInstallmentPrincipal + regularUnbilled;
+    const madnessGross = madnessInstallmentPrincipal + madnessUnbilled;
+    const combinedGross = regularGross + madnessGross;
+    const paidRatioReg = combinedGross > 0 ? regularGross / combinedGross : 1;
+    const paidRatioMad = combinedGross > 0 ? madnessGross / combinedGross : 0;
+
+    const totalUsed = Math.max(0, regularGross - paidThisMonth * paidRatioReg);
     const availableCredit = Math.max(0, card.totalLimit - totalUsed);
     const utilizationPct = card.totalLimit > 0 ? Math.min(100, (totalUsed / card.totalLimit) * 100) : 0;
+
+    const madnessUsed = hasMadnessLimit ? Math.max(0, madnessGross - paidThisMonth * paidRatioMad) : 0;
+    const madnessAvailable = hasMadnessLimit ? Math.max(0, madnessLimit - madnessUsed) : 0;
+    const madnessUtilizationPct =
+      hasMadnessLimit && madnessLimit > 0 ? Math.min(100, (madnessUsed / madnessLimit) * 100) : 0;
 
     // Proportional reduction if partially paid toward statement
     const paymentRatio = monthlyDueGross > 0 ? monthlyDueRemaining / monthlyDueGross : 0;
@@ -327,6 +394,11 @@ export function computeCardSummaries(
       totalUsed,
       availableCredit,
       utilizationPct,
+      hasMadnessLimit,
+      madnessLimit,
+      madnessUsed,
+      madnessAvailable,
+      madnessUtilizationPct,
       monthlyDueGross,
       monthlyDueRemaining,
       myShareDue,
@@ -422,15 +494,21 @@ export function computeShopBillingSummaries(
   transactions: Transaction[],
   currentMonthKey = getCurrentMonthKey()
 ): ShopBillingSummary[] {
-  const monthsAhead = Math.max(0, monthKeyDiff(getCurrentMonthKey(), currentMonthKey));
+  const refMonth = getCurrentMonthKey();
   return shopAccounts.map((shop) => {
     const cycleInfo = getCardBillingCycleForSoaMonth(shop, currentMonthKey);
     const activeInstallments = installments.filter(
-      (inst) => inst.cardId === shop.id && inst.paidTerms + monthsAhead < inst.totalTerms
+      (inst) =>
+        inst.cardId === shop.id &&
+        getInstallmentRemainingTermsForMonth(inst, currentMonthKey, refMonth) > 0
+    );
+
+    const billingInstallments = activeInstallments.filter(
+      (inst) => getEffectiveInstallmentBillingOffset(inst, currentMonthKey, refMonth) !== null
     );
 
     const remainingInstallmentPrincipal = activeInstallments.reduce((sum, inst) => {
-      const remainingTerms = Math.max(0, inst.totalTerms - (inst.paidTerms + monthsAhead));
+      const remainingTerms = getInstallmentRemainingTermsForMonth(inst, currentMonthKey, refMonth);
       return sum + remainingTerms * inst.monthlyAmortization;
     }, 0);
 
@@ -460,15 +538,15 @@ export function computeShopBillingSummaries(
       return txDay >= startISO && txDay <= endISO;
     });
 
-    const installmentMyShare = activeInstallments
+    const installmentMyShare = billingInstallments
       .filter((inst) => !inst.isBorrowed)
       .reduce((sum, inst) => sum + inst.monthlyAmortization, 0);
 
-    const installmentOthersShare = activeInstallments
+    const installmentOthersShare = billingInstallments
       .filter((inst) => inst.isBorrowed && !inst.borrowerPaidCurrentMonth)
       .reduce((sum, inst) => sum + inst.monthlyAmortization, 0);
 
-    const installmentOthersGross = activeInstallments
+    const installmentOthersGross = billingInstallments
       .filter((inst) => inst.isBorrowed)
       .reduce((sum, inst) => sum + inst.monthlyAmortization, 0);
 
@@ -588,7 +666,7 @@ export function computeCutoffBreakdown(
 
   const cutoffDay = cycle === '15th' ? 15 : 30;
   const plannedPayDateISO = clampDateISO(currentMonthKey, cutoffDay);
-  const monthsAhead = Math.max(0, monthKeyDiff(getCurrentMonthKey(), currentMonthKey));
+  const refMonth = getCurrentMonthKey();
 
   const assignedCards = cardSummaries.filter((c) => c.card.cutoffAssignment === cycle);
   const cardMap = new Map(cardSummaries.map((s) => [s.card.id, s.card]));
@@ -606,7 +684,7 @@ export function computeCutoffBreakdown(
     let cardSpecificOthersGross = 0;
 
     for (const inst of summary.activeInstallments) {
-      if (inst.paidTerms + monthsAhead >= inst.totalTerms) continue;
+      if (getEffectiveInstallmentBillingOffset(inst, soaMonthKey, refMonth) === null) continue;
       const effectiveCycle =
         inst.cutoffOverride === 'card_default' ? summary.card.cutoffAssignment : inst.cutoffOverride;
       if (effectiveCycle !== cycle) continue;
@@ -704,7 +782,7 @@ export function computeCutoffBreakdown(
     let shopSpecificOthersGross = 0;
 
     for (const inst of summary.activeInstallments) {
-      if (inst.paidTerms + monthsAhead >= inst.totalTerms) continue;
+      if (getEffectiveInstallmentBillingOffset(inst, soaMonthKey, refMonth) === null) continue;
       const effectiveCycle =
         inst.cutoffOverride === 'card_default' ? summary.shop.cutoffAssignment : inst.cutoffOverride;
       if (effectiveCycle !== cycle) continue;
@@ -864,6 +942,134 @@ export function computeBorrowedDebtTotals(debts: BorrowedDebt[], todayISO = getT
   return { outstanding, overdue, overdueCount };
 }
 
+export interface StatementDueReminder {
+  id: string;
+  kind: 'credit_card' | 'shop';
+  label: string;
+  subLabel: string;
+  dueDateISO: string;
+  daysUntilDue: number;
+  remainingDue: number;
+  accentColor: string;
+  sourceId: string;
+}
+
+export interface NotificationSummary {
+  overduePautang: Pautang[];
+  upcomingPautang: Pautang[];
+  overdueBorrowed: BorrowedDebt[];
+  upcomingBorrowed: BorrowedDebt[];
+  dueStatements: StatementDueReminder[];
+  totalCount: number;
+}
+
+function diffDaysISO(fromISO: string, toISO: string): number {
+  const [fy, fm, fd] = fromISO.split('-').map(Number);
+  const [ty, tm, td] = toISO.split('-').map(Number);
+  if (!fy || !fm || !fd || !ty || !tm || !td) return 0;
+  const a = new Date(fy, fm - 1, fd).getTime();
+  const b = new Date(ty, tm - 1, td).getTime();
+  return Math.round((b - a) / 86400000);
+}
+
+export function getCardDueCountdown(
+  cycleInfo: CardBillingCycleInfo,
+  monthlyDueRemaining: number,
+  todayISO = getTodayISO()
+): { daysUntilDue: number; status: 'paid' | 'overdue' | 'due_soon' | 'upcoming' } {
+  if (monthlyDueRemaining <= 0.01) {
+    return { daysUntilDue: diffDaysISO(todayISO, cycleInfo.dueDateISO), status: 'paid' };
+  }
+  const days = diffDaysISO(todayISO, cycleInfo.dueDateISO);
+  if (days < 0) return { daysUntilDue: days, status: 'overdue' };
+  if (days <= 7) return { daysUntilDue: days, status: 'due_soon' };
+  return { daysUntilDue: days, status: 'upcoming' };
+}
+
+export function computeNotificationSummary(
+  pautangList: Pautang[],
+  debts: BorrowedDebt[],
+  cardSummaries: CardSummary[],
+  shopSummaries: ShopBillingSummary[],
+  todayISO = getTodayISO()
+): NotificationSummary {
+  const overduePautang: Pautang[] = [];
+  const upcomingPautang: Pautang[] = [];
+  for (const p of pautangList) {
+    if (p.status === 'paid') continue;
+    const rem = Math.max(0, p.amountLent - p.amountPaid);
+    if (rem <= 0) continue;
+    const days = diffDaysISO(todayISO, p.plannedPaymentDate);
+    if (days < 0) overduePautang.push(p);
+    else if (days <= 3) upcomingPautang.push(p);
+  }
+
+  const overdueBorrowed: BorrowedDebt[] = [];
+  const upcomingBorrowed: BorrowedDebt[] = [];
+  for (const d of debts) {
+    if (d.status === 'paid') continue;
+    const rem = Math.max(0, d.amountBorrowed - d.amountRepaid);
+    if (rem <= 0) continue;
+    const days = diffDaysISO(todayISO, d.dueDate);
+    if (days < 0) overdueBorrowed.push(d);
+    else if (days <= 3) upcomingBorrowed.push(d);
+  }
+
+  const dueStatements: StatementDueReminder[] = [];
+  for (const cs of cardSummaries) {
+    if (cs.monthlyDueRemaining <= 0.01) continue;
+    const days = diffDaysISO(todayISO, cs.cycleInfo.dueDateISO);
+    if (days <= 7 && days >= -30) {
+      dueStatements.push({
+        id: `cc-${cs.card.id}`,
+        kind: 'credit_card',
+        label: `${cs.card.bankName} ${cs.card.cardName}`,
+        subLabel: cs.card.last4 ? `•••• ${cs.card.last4} · ${cs.card.cutoffAssignment} cutoff` : `${cs.card.cutoffAssignment} cutoff`,
+        dueDateISO: cs.cycleInfo.dueDateISO,
+        daysUntilDue: days,
+        remainingDue: cs.monthlyDueRemaining,
+        accentColor: cs.card.accentColor || '#3F624D',
+        sourceId: cs.card.id,
+      });
+    }
+  }
+  for (const ss of shopSummaries) {
+    if (!ss.shop.hasSoaDue || ss.monthlyDueRemaining <= 0.01) continue;
+    const days = diffDaysISO(todayISO, ss.cycleInfo.dueDateISO);
+    if (days <= 7 && days >= -30) {
+      dueStatements.push({
+        id: `shop-${ss.shop.id}`,
+        kind: 'shop',
+        label: `${ss.shop.platformName} · ${ss.shop.billingLabel}`,
+        subLabel: `${ss.shop.cutoffAssignment} cutoff`,
+        dueDateISO: ss.cycleInfo.dueDateISO,
+        daysUntilDue: days,
+        remainingDue: ss.monthlyDueRemaining,
+        accentColor: ss.shop.accentColor || '#3F624D',
+        sourceId: ss.shop.id,
+      });
+    }
+  }
+
+  dueStatements.sort((a, b) => a.daysUntilDue - b.daysUntilDue);
+
+  const totalCount =
+    overduePautang.length +
+    upcomingPautang.length +
+    overdueBorrowed.length +
+    upcomingBorrowed.length +
+    dueStatements.length;
+
+  return {
+    overduePautang,
+    upcomingPautang,
+    overdueBorrowed,
+    upcomingBorrowed,
+    dueStatements,
+    totalCount,
+  };
+}
+
 export const BG_PRESETS: Record<
   Exclude<BgPreset, 'custom'>,
   { label: string; lightHex: string; darkHex: string; accent: string; accentDark: string }
@@ -990,11 +1196,13 @@ export function exportTransactionsToCSV(transactions: Transaction[]): string {
     'Date & Time',
     'Type',
     'Amount (PHP)',
+    'Fee (PHP)',
     'Category',
     'Merchant',
     'Platform',
     'Payment Method',
     'Source',
+    'Destination',
     'Cutoff Cycle',
     'For Someone Else',
     'Borrower',
@@ -1006,11 +1214,13 @@ export function exportTransactionsToCSV(transactions: Transaction[]): string {
       tx.dateISO,
       tx.type,
       tx.amount.toFixed(2),
+      (tx.fee ?? 0).toFixed(2),
       tx.category,
       tx.merchant,
       tx.platform,
       tx.paymentMethod,
       tx.sourceLabel,
+      tx.targetLabel ?? '',
       tx.cutoffCycle,
       tx.isForSomeoneElse ? 'Yes' : 'No',
       tx.borrowerName,

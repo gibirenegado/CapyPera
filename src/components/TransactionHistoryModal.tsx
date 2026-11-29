@@ -67,7 +67,7 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
       if (sourceFilter !== 'ALL' && tx.sourceId !== sourceFilter) return false;
       if (platformFilter !== 'ALL' && tx.platform !== platformFilter) return false;
       if (q) {
-        const hay = `${tx.merchant} ${tx.category} ${tx.platform} ${tx.sourceLabel} ${tx.notes} ${tx.borrowerName}`.toLowerCase();
+        const hay = `${tx.merchant} ${tx.category} ${tx.platform} ${tx.sourceLabel} ${tx.targetLabel || ''} ${tx.notes} ${tx.borrowerName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -79,7 +79,11 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
     let outflow = 0;
     filtered.forEach((tx) => {
       if (tx.type === 'income') inflow += tx.amount;
-      else outflow += tx.amount;
+      else if (tx.type === 'transfer') {
+        if (tx.fee) outflow += tx.fee;
+      } else {
+        outflow += tx.amount + (tx.fee || 0);
+      }
     });
     return { inflow, outflow };
   }, [filtered]);
@@ -112,8 +116,9 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
       Category: tx.category,
       Platform: tx.platform,
       'Payment Mode': tx.paymentMethod.toUpperCase(),
-      'Card / Account': tx.sourceLabel,
+      'Card / Account': tx.type === 'transfer' && tx.targetLabel ? `${tx.sourceLabel} -> ${tx.targetLabel}` : tx.sourceLabel,
       'Amount (PHP)': tx.type === 'income' ? tx.amount : -tx.amount,
+      'Fee (PHP)': tx.fee || 0,
       'Cutoff Cycle': tx.cutoffCycle,
       'For Someone Else': tx.isForSomeoneElse ? tx.borrowerName || 'Yes' : 'No',
       Notes: tx.notes,
@@ -127,8 +132,9 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
       { wch: 18 },
       { wch: 14 },
       { wch: 14 },
-      { wch: 24 },
+      { wch: 26 },
       { wch: 14 },
+      { wch: 10 },
       { wch: 12 },
       { wch: 16 },
       { wch: 28 },
@@ -161,8 +167,8 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
         tx.category,
         tx.platform,
         tx.paymentMethod.toUpperCase(),
-        tx.sourceLabel,
-        `${tx.type === 'income' ? '+' : '-'}PHP ${tx.amount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`,
+        tx.type === 'transfer' && tx.targetLabel ? `${tx.sourceLabel} -> ${tx.targetLabel}` : tx.sourceLabel,
+        `${tx.type === 'income' ? '+' : tx.type === 'transfer' ? '' : '-'}PHP ${tx.amount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}${tx.fee ? ` (Fee ${tx.fee.toFixed(2)})` : ''}`,
       ]),
       styles: { fontSize: 8, cellPadding: 5 },
       headStyles: { fillColor: [63, 98, 77] },
@@ -182,12 +188,12 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs sm:p-4"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm animate-backdrop-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full sm:max-w-5xl h-[90vh] sm:max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-2xl overflow-hidden">
+      <div className="relative w-full max-w-5xl max-h-[85vh] flex flex-col rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] overflow-hidden">
         {/* Compact Header */}
         <div className="px-5 sm:px-6 py-4 border-b border-[var(--capy-border)] flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -281,48 +287,56 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
           ) : (
             filtered.map((tx) => {
               const isDeposit = tx.type === 'income';
+              const isTransfer = tx.type === 'transfer';
               const isWithdrawal = tx.category === 'Cash Withdrawal';
               return (
-                <div key={tx.id} className="py-3.5 flex items-center justify-between gap-3">
+                <div key={tx.id} className="py-3.5 flex flex-col min-[420px]:flex-row min-[420px]:items-center justify-between gap-2 min-[420px]:gap-3 min-w-0">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold truncate">
+                    <p className="text-sm font-semibold break-words">
                       {isDeposit
                         ? `Deposit · ${tx.merchant}`
-                        : isWithdrawal
-                          ? `Withdraw · ${tx.merchant}`
-                          : tx.merchant}
+                        : isTransfer
+                          ? `Transfer · ${tx.merchant}`
+                          : isWithdrawal
+                            ? `Withdraw · ${tx.merchant}`
+                            : tx.merchant}
                     </p>
-                    <p className="text-xs text-[var(--capy-text-muted)] truncate">
-                      {tx.dateISO.replace('T', ' ')} · {tx.category} · {tx.platform} · {tx.paymentMethod.toUpperCase()} ({tx.sourceLabel})
+                    <p className="text-xs text-[var(--capy-text-muted)] break-words">
+                      {tx.dateISO.replace('T', ' ')} ·{' '}
+                      {isTransfer
+                        ? `${tx.sourceLabel} → ${tx.targetLabel || tx.merchant}${tx.fee ? ` · Fee ${formatPHP(tx.fee)}` : ''}`
+                        : `${tx.category} · ${tx.platform} · ${tx.paymentMethod.toUpperCase()} (${tx.sourceLabel})${isWithdrawal && tx.fee ? ` · Fee ${formatPHP(tx.fee)}` : ''}`}
                       {tx.isForSomeoneElse ? ` · For ${tx.borrowerName}` : ''}
                     </p>
                     {tx.notes && (
-                      <p className="text-[11px] text-[var(--capy-text-muted)] truncate mt-0.5">{tx.notes}</p>
+                      <p className="text-[11px] text-[var(--capy-text-muted)] break-words mt-0.5">{tx.notes}</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center justify-between min-[420px]:justify-end gap-2 shrink-0">
                     <span
                       className={`text-sm font-bold font-mono-num ${
                         isDeposit
                           ? 'text-emerald-700 dark:text-emerald-400'
-                          : isWithdrawal
-                            ? 'text-[var(--capy-accent)]'
-                            : ''
+                          : isTransfer
+                            ? 'text-sky-700 dark:text-sky-400'
+                            : isWithdrawal
+                              ? 'text-[var(--capy-accent)]'
+                              : ''
                       }`}
                     >
-                      {isDeposit ? '+' : isWithdrawal ? '⇄ ' : '-'}
+                      {isDeposit ? '+' : isWithdrawal || isTransfer ? '⇄ ' : '-'}
                       {formatPHP(tx.amount)}
                     </span>
-                  <button
-                    type="button"
-                    onClick={() => deleteTransaction(tx.id)}
-                    aria-label={`Delete ${tx.merchant}`}
-                    className="p-2 rounded-lg text-[var(--capy-text-muted)] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteTransaction(tx.id)}
+                      aria-label={`Delete ${tx.merchant}`}
+                      className="p-2 rounded-lg text-[var(--capy-text-muted)] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
-              </div>
               );
             })
           )}
@@ -331,12 +345,12 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
         {/* Pop-out Filter Dialog */}
         {showFilterPopover && (
           <div
-            className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-xs sm:p-4"
+            className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm animate-backdrop-in"
             onClick={(e) => {
               if (e.target === e.currentTarget) setShowFilterPopover(false);
             }}
           >
-            <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border border-[var(--capy-border)] bg-[var(--capy-surface)] p-5 sm:p-6 space-y-4 shadow-2xl">
+            <div className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-bold">Filter Transactions</h3>
@@ -371,8 +385,8 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="min-w-0">
                     <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                       Month
                     </label>
@@ -390,7 +404,7 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
                     </select>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                       Entry Type
                     </label>
@@ -403,13 +417,14 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
                       <option value="expense">Expense</option>
                       <option value="card_charge">Card Charge</option>
                       <option value="income">Deposit / Income</option>
+                      <option value="transfer">Fund Transfer</option>
                       <option value="payment">Withdraw / Payment</option>
                     </select>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="min-w-0">
                     <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                       Payment Mode
                     </label>
@@ -429,7 +444,7 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
                     </select>
                   </div>
 
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-xs font-medium text-[var(--capy-text-muted)] mb-1">
                       Platform
                     </label>

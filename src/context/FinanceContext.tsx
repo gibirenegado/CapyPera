@@ -45,6 +45,7 @@ import {
 } from '../lib/financeMath';
 import { buildSampleDataset } from '../lib/sampleData';
 import {
+  BNPL_TERM_PRESETS,
   FIELD_LIMITS,
   type Account,
   type AccountType,
@@ -56,6 +57,7 @@ import {
   type CutoffCycle,
   type Installment,
   type InstallmentKind,
+  type LimitScope,
   type Pautang,
   type PautangStatus,
   type PaymentMethod,
@@ -230,6 +232,7 @@ interface FinanceContextValue {
     fromAccountId: string;
     toCashAccountId?: string;
     amount: number;
+    fee?: number;
     notes?: string;
     dateISO?: string;
   }) => Promise<void>;
@@ -238,6 +241,16 @@ interface FinanceContextValue {
     toAccountId?: string;
     amount: number;
     sourceOfMoney: string;
+    notes?: string;
+    dateISO?: string;
+  }) => Promise<void>;
+  transferFunds: (payload: {
+    fromAccountId: string;
+    destinationType: 'bank' | 'ewallet' | 'external';
+    toAccountId?: string;
+    externalRecipient?: string;
+    amount: number;
+    fee?: number;
     notes?: string;
     dateISO?: string;
   }) => Promise<void>;
@@ -296,6 +309,32 @@ interface FinanceContextValue {
     split: SplitBillSummary;
   }) => Promise<void>;
   toggleTransactionBorrowerSettled: (txId: string) => Promise<void>;
+  updateTransaction: (
+    txId: string,
+    updates: Partial<
+      Pick<
+        Transaction,
+        | 'type'
+        | 'amount'
+        | 'fee'
+        | 'category'
+        | 'merchant'
+        | 'platform'
+        | 'paymentMethod'
+        | 'sourceId'
+        | 'sourceLabel'
+        | 'targetLabel'
+        | 'limitScope'
+        | 'dateISO'
+        | 'notes'
+        | 'isForSomeoneElse'
+        | 'borrowerName'
+        | 'borrowerSettled'
+        | 'cutoffCycle'
+        | 'isBilled'
+      >
+    >
+  ) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
 
   // Recurring Bills
@@ -1061,11 +1100,13 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const withdrawToCashOnHand = useCallback<FinanceContextValue['withdrawToCashOnHand']>(
-    async ({ fromAccountId, toCashAccountId, amount, notes, dateISO }) => {
+    async ({ fromAccountId, toCashAccountId, amount, fee, notes, dateISO }) => {
       const fromAcc = accounts.find(
         (a) => a.id === fromAccountId && (a.type === 'ewallet' || a.type === 'bank')
       );
       const safeAmt = clampNum(amount, 0.01);
+      const safeFee = clampNum(fee ?? 0, 0);
+      const totalDeducted = clampNum(safeAmt + safeFee, 0.01);
       if (!fromAcc || !Number.isFinite(amount) || amount <= 0) return;
 
       const existingCash =
@@ -1076,8 +1117,11 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const cashAccId = existingCash ? existingCash.id : generateId('acc');
       const cashLabel = existingCash ? existingCash.name : 'Cash on Hand';
       const cleanDateISO = clampStr(dateISO, 25) || getNowDateTimeLocal();
+      const feeSuffix = safeFee > 0 ? ` (ATM/Transfer fee ₱${safeFee.toFixed(2)})` : '';
       const cleanNotes = clampStr(
-        notes?.trim() ? notes : `Withdrawn from ${fromAcc.name} to ${cashLabel}`,
+        notes?.trim()
+          ? `${notes.trim()}${safeFee > 0 ? ` · Fee ₱${safeFee.toFixed(2)}` : ''}`
+          : `Withdrawn from ${fromAcc.name} to ${cashLabel}${feeSuffix}`,
         FIELD_LIMITS.notes
       );
       const txId = generateId('tx');
@@ -1086,7 +1130,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updateGuestState((prev) => {
           const updatedAccounts = prev.accounts.map((a) => {
             if (a.id === fromAcc.id) {
-              return { ...a, balance: clampNum(a.balance - safeAmt, -100000000, 1000000000) };
+              return { ...a, balance: clampNum(a.balance - totalDeducted, -100000000, 1000000000) };
             }
             if (existingCash && a.id === existingCash.id) {
               return { ...a, balance: clampNum(a.balance + safeAmt, -100000000, 1000000000) };
@@ -1115,12 +1159,14 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             userId: uid,
             type: 'payment',
             amount: safeAmt,
+            ...(safeFee > 0 ? { fee: safeFee } : {}),
             category: 'Cash Withdrawal',
             merchant: clampStr(`Withdraw to ${cashLabel}`, FIELD_LIMITS.merchant),
             platform: 'In-Store',
             paymentMethod: fromAcc.type === 'ewallet' ? 'ewallet' : 'bank',
             sourceId: fromAcc.id,
             sourceLabel: clampStr(fromAcc.name, 60),
+            targetLabel: clampStr(cashLabel, FIELD_LIMITS.targetLabel),
             dateISO: cleanDateISO,
             notes: cleanNotes,
             isForSomeoneElse: false,
@@ -1145,7 +1191,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       try {
         const batch = writeBatch(db);
         batch.update(doc(db, 'users', uid, 'accounts', fromAcc.id), {
-          balance: clampNum(fromAcc.balance - safeAmt, -100000000, 1000000000),
+          balance: clampNum(fromAcc.balance - totalDeducted, -100000000, 1000000000),
           updatedAt: serverTimestamp(),
         });
 
@@ -1172,12 +1218,14 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           userId: uid,
           type: 'payment',
           amount: safeAmt,
+          ...(safeFee > 0 ? { fee: safeFee } : {}),
           category: 'Cash Withdrawal',
           merchant: clampStr(`Withdraw to ${cashLabel}`, FIELD_LIMITS.merchant),
           platform: 'In-Store',
           paymentMethod: fromAcc.type === 'ewallet' ? 'ewallet' : 'bank',
           sourceId: fromAcc.id,
           sourceLabel: clampStr(fromAcc.name, 60),
+          targetLabel: clampStr(cashLabel, FIELD_LIMITS.targetLabel),
           dateISO: cleanDateISO,
           notes: cleanNotes,
           isForSomeoneElse: false,
@@ -1324,14 +1372,136 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [accounts, isCloud, uid, updateGuestState]
   );
 
+  const transferFunds = useCallback<FinanceContextValue['transferFunds']>(
+    async ({ fromAccountId, destinationType, toAccountId, externalRecipient, amount, fee, notes, dateISO }) => {
+      const fromAcc = accounts.find((a) => a.id === fromAccountId);
+      const safeAmt = clampNum(amount, 0.01);
+      const safeFee = clampNum(fee ?? 0, 0);
+      const totalDeducted = clampNum(safeAmt + safeFee, 0.01);
+      if (!fromAcc || !Number.isFinite(amount) || amount <= 0) return;
+
+      const toAcc =
+        destinationType !== 'external' && toAccountId
+          ? accounts.find((a) => a.id === toAccountId && a.id !== fromAcc.id)
+          : undefined;
+      if (destinationType !== 'external' && !toAcc) return;
+
+      const recipientLabel =
+        destinationType === 'external'
+          ? clampStr(externalRecipient, FIELD_LIMITS.targetLabel) || 'External Recipient'
+          : clampStr(toAcc!.name, FIELD_LIMITS.targetLabel);
+
+      const cleanDateISO = clampStr(dateISO, 25) || getNowDateTimeLocal();
+      const feePart = safeFee > 0 ? ` · Fee ₱${safeFee.toFixed(2)}` : '';
+      const cleanNotes = clampStr(
+        notes?.trim()
+          ? `${notes.trim()}${feePart}`
+          : `Transfer from ${fromAcc.name} to ${recipientLabel}${feePart}`,
+        FIELD_LIMITS.notes
+      );
+      const txId = generateId('tx');
+
+      if (!isCloud) {
+        updateGuestState((prev) => {
+          const nextAccounts = prev.accounts.map((a) => {
+            if (a.id === fromAcc.id) {
+              return { ...a, balance: clampNum(a.balance - totalDeducted, -100000000, 1000000000) };
+            }
+            if (toAcc && a.id === toAcc.id) {
+              return { ...a, balance: clampNum(a.balance + safeAmt, -100000000, 1000000000) };
+            }
+            return a;
+          });
+
+          const createdTx: Transaction = {
+            id: txId,
+            userId: uid,
+            type: 'transfer',
+            amount: safeAmt,
+            ...(safeFee > 0 ? { fee: safeFee } : {}),
+            category: 'Fund Transfer',
+            merchant: clampStr(recipientLabel, FIELD_LIMITS.merchant),
+            platform: 'In-Store',
+            paymentMethod: fromAcc.type,
+            sourceId: fromAcc.id,
+            sourceLabel: clampStr(fromAcc.name, 60),
+            targetLabel: recipientLabel,
+            dateISO: cleanDateISO,
+            notes: cleanNotes,
+            isForSomeoneElse: false,
+            borrowerName: '',
+            borrowerSettled: false,
+            cutoffCycle: 'none',
+            isBilled: false,
+            isSample: false,
+          };
+
+          return {
+            ...prev,
+            accounts: nextAccounts,
+            transactions: [createdTx, ...prev.transactions].sort((a, b) =>
+              b.dateISO.localeCompare(a.dateISO)
+            ),
+          };
+        });
+        return;
+      }
+
+      try {
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'users', uid, 'accounts', fromAcc.id), {
+          balance: clampNum(fromAcc.balance - totalDeducted, -100000000, 1000000000),
+          updatedAt: serverTimestamp(),
+        });
+        if (toAcc) {
+          batch.update(doc(db, 'users', uid, 'accounts', toAcc.id), {
+            balance: clampNum(toAcc.balance + safeAmt, -100000000, 1000000000),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        batch.set(doc(db, 'users', uid, 'transactions', txId), {
+          userId: uid,
+          type: 'transfer',
+          amount: safeAmt,
+          ...(safeFee > 0 ? { fee: safeFee } : {}),
+          category: 'Fund Transfer',
+          merchant: clampStr(recipientLabel, FIELD_LIMITS.merchant),
+          platform: 'In-Store',
+          paymentMethod: fromAcc.type,
+          sourceId: fromAcc.id,
+          sourceLabel: clampStr(fromAcc.name, 60),
+          targetLabel: recipientLabel,
+          dateISO: cleanDateISO,
+          notes: cleanNotes,
+          isForSomeoneElse: false,
+          borrowerName: '',
+          borrowerSettled: false,
+          cutoffCycle: 'none',
+          isBilled: false,
+          isSample: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${uid}/accounts/${fromAcc.id}`);
+      }
+    },
+    [accounts, isCloud, uid, updateGuestState]
+  );
+
   // Credit Cards
   const saveCreditCard = useCallback<FinanceContextValue['saveCreditCard']>(
     async (data, existingId) => {
+      const hasMadness = Boolean(data.hasMadnessLimit);
+      const madnessLimit = hasMadness ? clampNum(data.madnessLimit ?? 0) : 0;
       const clean = {
         bankName: clampStr(data.bankName, FIELD_LIMITS.bankName) || 'Bank',
         cardName: clampStr(data.cardName, FIELD_LIMITS.cardName) || 'Card',
         last4: clampStr(data.last4, FIELD_LIMITS.last4),
         totalLimit: clampNum(data.totalLimit),
+        hasMadnessLimit: hasMadness,
+        madnessLimit,
         soaDay: Math.min(31, Math.max(1, Math.round(data.soaDay))),
         dueDay: Math.min(31, Math.max(1, Math.round(data.dueDay))),
         cutoffAssignment: data.cutoffAssignment,
@@ -1541,9 +1711,23 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     async (data, existingId) => {
       const cleanPlatform = clampStr(data.platformName, FIELD_LIMITS.platform) || 'Shop';
       const preset = getDefaultShopBillingPreset(cleanPlatform);
+      const installmentEnabled = Boolean(data.installmentEnabled);
+      const rawTerms = Array.isArray(data.allowedInstallmentTerms)
+        ? data.allowedInstallmentTerms
+            .map((t) => Math.round(Number(t)))
+            .filter((t) => Number.isFinite(t) && t >= 1 && t <= 60)
+        : [];
+      const uniqueTerms = Array.from(new Set(rawTerms)).sort((a, b) => a - b).slice(0, 10);
+      const allowedInstallmentTerms = installmentEnabled
+        ? uniqueTerms.length > 0
+          ? uniqueTerms
+          : [...BNPL_TERM_PRESETS]
+        : [];
       const clean = {
         platformName: cleanPlatform,
         hasSoaDue: Boolean(data.hasSoaDue),
+        installmentEnabled,
+        allowedInstallmentTerms,
         billingLabel: clampStr(data.billingLabel, FIELD_LIMITS.platform) || preset.billingLabel,
         totalLimit: clampNum(data.totalLimit),
         soaDay: Math.min(31, Math.max(1, Math.round(data.soaDay))),
@@ -1615,6 +1799,11 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             {
               platformName: existing.platformName,
               hasSoaDue: true,
+              installmentEnabled: existing.installmentEnabled ?? true,
+              allowedInstallmentTerms:
+                existing.allowedInstallmentTerms && existing.allowedInstallmentTerms.length > 0
+                  ? existing.allowedInstallmentTerms
+                  : [...BNPL_TERM_PRESETS],
               billingLabel: billingLabelOverride || existing.billingLabel,
               totalLimit: existing.totalLimit,
               soaDay: existing.soaDay,
@@ -1632,6 +1821,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return saveShopBillingAccount({
         platformName: cleanPlatform,
         hasSoaDue: true,
+        installmentEnabled: true,
+        allowedInstallmentTerms: [...BNPL_TERM_PRESETS],
         billingLabel: billingLabelOverride || preset.billingLabel,
         totalLimit: preset.totalLimit,
         soaDay: preset.soaDay,
@@ -1806,10 +1997,13 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         data.installmentKind === 'cash_advance' ? 'cash_advance' : 'purchase';
       const billingSourceType: BillingSourceType =
         data.billingSourceType === 'shop' ? 'shop' : 'card';
+      const limitScope: LimitScope = data.limitScope === 'madness' ? 'madness' : 'regular';
       const depositAccountId =
         installmentKind === 'cash_advance'
           ? clampStr(options?.depositAccountId ?? data.depositAccountId, 128)
           : '';
+      const cleanStartDate = clampStr(data.startDate, 10) || getTodayISO();
+      const cleanFirstPaymentDate = clampStr(data.firstPaymentDate, 10) || cleanStartDate;
       const clean = {
         cardId: data.cardId,
         billingSourceType,
@@ -1817,7 +2011,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         merchant: clampStr(data.merchant, 60) || 'Merchant',
         totalAmount: clampNum(data.totalAmount),
         monthlyAmortization: clampNum(data.monthlyAmortization),
-        startDate: clampStr(data.startDate, 10) || getTodayISO(),
+        startDate: cleanStartDate,
+        firstPaymentDate: cleanFirstPaymentDate,
         totalTerms,
         paidTerms,
         isBorrowed: Boolean(data.isBorrowed),
@@ -1825,6 +2020,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         borrowerPaidCurrentMonth: Boolean(data.borrowerPaidCurrentMonth),
         cutoffOverride: data.cutoffOverride,
         installmentKind,
+        limitScope,
         depositAccountId,
       };
       const shouldDeposit =
@@ -1871,10 +2067,12 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             borrowerPaidCurrentMonth: clean.borrowerPaidCurrentMonth,
             cutoffOverride: clean.cutoffOverride,
             installmentKind: clean.installmentKind,
+            limitScope: clean.limitScope,
             depositAccountId: clean.depositAccountId,
             itemName: clean.itemName,
             merchant: clean.merchant,
             startDate: clean.startDate,
+            firstPaymentDate: clean.firstPaymentDate,
             totalAmount: clean.totalAmount,
             monthlyAmortization: clean.monthlyAmortization,
             totalTerms: clean.totalTerms,
@@ -1983,15 +2181,19 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     async (data, options) => {
       const txId = generateId('tx');
       const amount = clampNum(data.amount, 0.01);
+      const safeFee = data.fee !== undefined ? clampNum(data.fee, 0) : 0;
       const clean = {
         type: data.type,
         amount,
+        ...(safeFee > 0 ? { fee: safeFee } : {}),
         category: clampStr(data.category, FIELD_LIMITS.category) || 'Other',
         merchant: clampStr(data.merchant, FIELD_LIMITS.merchant) || 'Merchant',
         platform: clampStr(data.platform, FIELD_LIMITS.platform) || 'In-Store',
         paymentMethod: data.paymentMethod,
         sourceId: clampStr(data.sourceId, 128),
         sourceLabel: clampStr(data.sourceLabel, 60),
+        ...(data.targetLabel ? { targetLabel: clampStr(data.targetLabel, FIELD_LIMITS.targetLabel) } : {}),
+        ...(data.limitScope === 'madness' || data.limitScope === 'regular' ? { limitScope: data.limitScope } : {}),
         dateISO: clampStr(data.dateISO, 25) || getTodayISO(),
         notes: clampStr(data.notes, FIELD_LIMITS.notes),
         isForSomeoneElse: Boolean(data.isForSomeoneElse),
@@ -2124,6 +2326,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const pautangPayloads: Array<Omit<Pautang, 'userId' | 'createdAt' | 'updatedAt'>> = [];
 
       if (isCard) {
+        const cleanLimitScope = baseData.limitScope === 'madness' ? 'madness' : 'regular';
         // Card split: record my share (if > 0) + each other share as card_charge so card due = total and collectibles = others' share
         if (myShareAmt >= 0.01) {
           txPayloads.push({
@@ -2136,6 +2339,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             paymentMethod: baseData.paymentMethod,
             sourceId: baseSourceId,
             sourceLabel: baseSourceLabel,
+            ...(baseData.paymentMethod === 'credit_card' ? { limitScope: cleanLimitScope } : {}),
             dateISO: cleanDateISO,
             notes: clampStr(
               `Split ${split.splitCount} ways (Total ₱${totalAmount.toFixed(2)})${baseData.notes ? ` · ${baseData.notes}` : ''}`,
@@ -2162,6 +2366,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             paymentMethod: baseData.paymentMethod,
             sourceId: baseSourceId,
             sourceLabel: baseSourceLabel,
+            ...(baseData.paymentMethod === 'credit_card' ? { limitScope: cleanLimitScope } : {}),
             dateISO: cleanDateISO,
             notes: clampStr(
               `Split share of ₱${totalAmount.toFixed(2)}${baseData.notes ? ` · ${baseData.notes}` : ''}`,
@@ -2261,6 +2466,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             paymentMethod: t.paymentMethod,
             sourceId: t.sourceId,
             sourceLabel: t.sourceLabel,
+            ...(t.limitScope ? { limitScope: t.limitScope } : {}),
             dateISO: t.dateISO,
             notes: t.notes,
             isForSomeoneElse: t.isForSomeoneElse,
@@ -2324,22 +2530,224 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [transactions, isCloud, uid, updateGuestState]
   );
 
-  const deleteTransaction = useCallback<FinanceContextValue['deleteTransaction']>(
-    async (id) => {
+  const updateTransaction = useCallback<FinanceContextValue['updateTransaction']>(
+    async (txId, updates) => {
+      const oldTx = transactions.find((t) => t.id === txId);
+      if (!oldTx) return;
+
+      const nextType = updates.type ?? oldTx.type;
+      const nextAmount =
+        updates.amount !== undefined ? clampNum(updates.amount, 0.01) : oldTx.amount;
+      const nextFee =
+        updates.fee !== undefined ? clampNum(updates.fee, 0) : oldTx.fee;
+      const nextCategory =
+        updates.category !== undefined
+          ? clampStr(updates.category, FIELD_LIMITS.category) || 'Other'
+          : oldTx.category;
+      const nextMerchant =
+        updates.merchant !== undefined
+          ? clampStr(updates.merchant, FIELD_LIMITS.merchant) || 'Merchant'
+          : oldTx.merchant;
+      const nextPlatform =
+        updates.platform !== undefined
+          ? clampStr(updates.platform, FIELD_LIMITS.platform) || 'In-Store'
+          : oldTx.platform;
+      const nextPaymentMethod = updates.paymentMethod ?? oldTx.paymentMethod;
+      const nextSourceId =
+        updates.sourceId !== undefined ? clampStr(updates.sourceId, 128) : oldTx.sourceId;
+      const nextSourceLabel =
+        updates.sourceLabel !== undefined
+          ? clampStr(updates.sourceLabel, 60)
+          : oldTx.sourceLabel;
+      const nextDateISO =
+        updates.dateISO !== undefined
+          ? clampStr(updates.dateISO, 25) || getTodayISO()
+          : oldTx.dateISO;
+      const nextNotes =
+        updates.notes !== undefined ? clampStr(updates.notes, FIELD_LIMITS.notes) : oldTx.notes;
+      const nextIsForSomeoneElse =
+        updates.isForSomeoneElse !== undefined
+          ? Boolean(updates.isForSomeoneElse)
+          : oldTx.isForSomeoneElse;
+      const nextBorrowerName = nextIsForSomeoneElse
+        ? clampStr(
+            updates.borrowerName !== undefined ? updates.borrowerName : oldTx.borrowerName,
+            FIELD_LIMITS.borrowerName
+          )
+        : '';
+      const nextBorrowerSettled =
+        updates.borrowerSettled !== undefined
+          ? Boolean(updates.borrowerSettled)
+          : oldTx.borrowerSettled;
+      const nextCutoffCycle = updates.cutoffCycle ?? oldTx.cutoffCycle;
+      const nextIsBilled =
+        updates.isBilled !== undefined ? Boolean(updates.isBilled) : oldTx.isBilled;
+      const nextLimitScope: LimitScope | undefined =
+        nextPaymentMethod === 'credit_card'
+          ? updates.limitScope ?? oldTx.limitScope ?? 'regular'
+          : oldTx.limitScope;
+
+      const nextTx: Transaction = {
+        ...oldTx,
+        type: nextType,
+        amount: nextAmount,
+        ...(nextFee !== undefined ? { fee: nextFee } : {}),
+        category: nextCategory,
+        merchant: nextMerchant,
+        platform: nextPlatform,
+        paymentMethod: nextPaymentMethod,
+        sourceId: nextSourceId,
+        sourceLabel: nextSourceLabel,
+        ...(updates.targetLabel !== undefined
+          ? { targetLabel: clampStr(updates.targetLabel, FIELD_LIMITS.targetLabel) }
+          : {}),
+        ...(nextLimitScope === 'regular' || nextLimitScope === 'madness'
+          ? { limitScope: nextLimitScope }
+          : {}),
+        dateISO: nextDateISO,
+        notes: nextNotes,
+        isForSomeoneElse: nextIsForSomeoneElse,
+        borrowerName: nextBorrowerName,
+        borrowerSettled: nextBorrowerSettled,
+        cutoffCycle: nextCutoffCycle,
+        isBilled: nextIsBilled,
+      };
+
+      const accountDeltaMap = new Map<string, number>();
+      const addAccountDelta = (accId: string, delta: number) => {
+        if (!accId || delta === 0) return;
+        accountDeltaMap.set(accId, (accountDeltaMap.get(accId) || 0) + delta);
+      };
+
+      const getBalanceEffect = (tx: Pick<Transaction, 'type' | 'amount' | 'fee' | 'sourceId'>) => {
+        if (!tx.sourceId || !accounts.some((a) => a.id === tx.sourceId)) return 0;
+        if (tx.type === 'income') return tx.amount;
+        if (tx.type === 'expense') return -(tx.amount + (tx.fee || 0));
+        return 0;
+      };
+
+      const oldEffect = getBalanceEffect(oldTx);
+      const newEffect = getBalanceEffect(nextTx);
+      if (oldEffect !== 0) addAccountDelta(oldTx.sourceId, -oldEffect);
+      if (newEffect !== 0) addAccountDelta(nextTx.sourceId, newEffect);
+
       if (!isCloud) {
         updateGuestState((prev) => ({
           ...prev,
+          accounts: prev.accounts.map((a) => {
+            const delta = accountDeltaMap.get(a.id) || 0;
+            return delta !== 0
+              ? { ...a, balance: clampNum(a.balance + delta, -100000000, 1000000000) }
+              : a;
+          }),
+          transactions: prev.transactions
+            .map((t) => (t.id === txId ? nextTx : t))
+            .sort((a, b) => b.dateISO.localeCompare(a.dateISO)),
+        }));
+        return;
+      }
+
+      try {
+        const batch = writeBatch(db);
+        const firestorePayload: Record<string, unknown> = {
+          type: nextTx.type,
+          amount: nextTx.amount,
+          category: nextTx.category,
+          merchant: nextTx.merchant,
+          platform: nextTx.platform,
+          paymentMethod: nextTx.paymentMethod,
+          sourceId: nextTx.sourceId,
+          sourceLabel: nextTx.sourceLabel,
+          dateISO: nextTx.dateISO,
+          notes: nextTx.notes,
+          isForSomeoneElse: nextTx.isForSomeoneElse,
+          borrowerName: nextTx.borrowerName,
+          borrowerSettled: nextTx.borrowerSettled,
+          cutoffCycle: nextTx.cutoffCycle,
+          isBilled: nextTx.isBilled,
+          updatedAt: serverTimestamp(),
+        };
+        if (nextFee !== undefined && nextFee > 0) {
+          firestorePayload.fee = nextFee;
+        }
+        if (updates.targetLabel !== undefined) {
+          firestorePayload.targetLabel = clampStr(updates.targetLabel, FIELD_LIMITS.targetLabel);
+        }
+        if (nextLimitScope === 'regular' || nextLimitScope === 'madness') {
+          firestorePayload.limitScope = nextLimitScope;
+        }
+
+        batch.update(doc(db, 'users', uid, 'transactions', txId), firestorePayload);
+
+        for (const [accId, delta] of accountDeltaMap.entries()) {
+          if (delta === 0) continue;
+          const acc = accounts.find((a) => a.id === accId);
+          if (!acc) continue;
+          batch.update(doc(db, 'users', uid, 'accounts', accId), {
+            balance: clampNum(acc.balance + delta, -100000000, 1000000000),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/transactions/${txId}`);
+      }
+    },
+    [transactions, accounts, isCloud, uid, updateGuestState]
+  );
+
+  const deleteTransaction = useCallback<FinanceContextValue['deleteTransaction']>(
+    async (id) => {
+      const target = transactions.find((t) => t.id === id);
+      const linkedAcc =
+        target &&
+        target.sourceId &&
+        target.category !== 'Cash Withdrawal' &&
+        (target.type === 'expense' || target.type === 'income')
+          ? accounts.find((a) => a.id === target.sourceId)
+          : undefined;
+      const reverseDelta =
+        target && linkedAcc
+          ? target.type === 'expense'
+            ? target.amount + (target.fee || 0)
+            : target.type === 'income'
+              ? -target.amount
+              : 0
+          : 0;
+
+      if (!isCloud) {
+        updateGuestState((prev) => ({
+          ...prev,
+          accounts:
+            linkedAcc && reverseDelta !== 0
+              ? prev.accounts.map((a) =>
+                  a.id === linkedAcc.id
+                    ? { ...a, balance: clampNum(a.balance + reverseDelta, -100000000, 1000000000) }
+                    : a
+                )
+              : prev.accounts,
           transactions: prev.transactions.filter((t) => t.id !== id),
         }));
         return;
       }
       try {
-        await deleteDoc(doc(db, 'users', uid, 'transactions', id));
+        if (linkedAcc && reverseDelta !== 0) {
+          const batch = writeBatch(db);
+          batch.delete(doc(db, 'users', uid, 'transactions', id));
+          batch.update(doc(db, 'users', uid, 'accounts', linkedAcc.id), {
+            balance: clampNum(linkedAcc.balance + reverseDelta, -100000000, 1000000000),
+            updatedAt: serverTimestamp(),
+          });
+          await batch.commit();
+        } else {
+          await deleteDoc(doc(db, 'users', uid, 'transactions', id));
+        }
       } catch (err) {
         handleFirestoreError(err, OperationType.DELETE, `users/${uid}/transactions/${id}`);
       }
     },
-    [isCloud, uid, updateGuestState]
+    [transactions, accounts, isCloud, uid, updateGuestState]
   );
 
   // Recurring Bills
@@ -3051,6 +3459,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       deleteAccount,
       withdrawToCashOnHand,
       depositMoney,
+      transferFunds,
       saveCreditCard,
       updateCardCutoff,
       payCreditCardStatement,
@@ -3067,6 +3476,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       addTransaction,
       recordSplitExpense,
       toggleTransactionBorrowerSettled,
+      updateTransaction,
       deleteTransaction,
       saveRecurringBill,
       markBillPaid,
@@ -3110,6 +3520,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       deleteAccount,
       withdrawToCashOnHand,
       depositMoney,
+      transferFunds,
       saveCreditCard,
       updateCardCutoff,
       payCreditCardStatement,
@@ -3126,6 +3537,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       addTransaction,
       recordSplitExpense,
       toggleTransactionBorrowerSettled,
+      updateTransaction,
       deleteTransaction,
       saveRecurringBill,
       markBillPaid,
