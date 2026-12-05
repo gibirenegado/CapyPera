@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   CalendarDays,
@@ -13,7 +13,7 @@ import {
 import { AuthScreen } from './components/AuthScreen';
 import { AccountsView } from './components/AccountsView';
 import { CalendarView } from './components/CalendarView';
-import { CapybaraCoinLogo } from './components/CapybaraCoinLogo';
+import { CapybaraCoinLogo, CapyPeraWordmark } from './components/CapybaraCoinLogo';
 import { DashboardView } from './components/DashboardView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExpensesView } from './components/ExpensesView';
@@ -52,6 +52,8 @@ const CapyPeraShell: React.FC = () => {
     installments,
     transactions,
     recurringBills,
+    dismissedSalaryCycles,
+    snoozedNotifications,
   } = useFinance();
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
@@ -71,8 +73,32 @@ const CapyPeraShell: React.FC = () => {
     const monthKey = getCurrentMonthKey();
     const cardSummaries = computeCardSummaries(creditCards, installments, transactions, monthKey, recurringBills);
     const shopSummaries = computeShopBillingSummaries(shopAccounts, installments, transactions, monthKey);
-    return computeNotificationSummary(pautang, borrowedDebts, cardSummaries, shopSummaries).totalCount;
-  }, [pautang, borrowedDebts, creditCards, shopAccounts, installments, transactions, recurringBills]);
+    return computeNotificationSummary(
+      pautang,
+      borrowedDebts,
+      cardSummaries,
+      shopSummaries,
+      undefined,
+      { workspace, transactions, dismissedSalaryCycles, snoozedNotifications }
+    ).totalCount;
+  }, [
+    pautang,
+    borrowedDebts,
+    creditCards,
+    shopAccounts,
+    installments,
+    transactions,
+    recurringBills,
+    workspace,
+    dismissedSalaryCycles,
+    snoozedNotifications,
+  ]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [activeTab, expensesSubTab]);
 
   if (authMode === 'loading') {
     return (
@@ -131,32 +157,25 @@ const CapyPeraShell: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[var(--capy-bg)] text-[var(--capy-text)] flex flex-col md:flex-row">
-      {/* Desktop Glassmorphic Sidebar */}
+      {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:w-64 lg:w-72 shrink-0 flex-col justify-between border-r border-[var(--capy-border)] glass-nav p-5 sticky top-0 h-screen">
         <div className="space-y-6">
           {/* Brand + Notification Bell */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
               <CapybaraCoinLogo size="sm" />
-              <div className="min-w-0">
-                <span className="font-display text-lg font-bold tracking-tight block leading-none">
-                  CapyPera
-                </span>
-                <span className="text-[11px] text-[var(--capy-text-muted)] block mt-1 truncate">
-                  Chill lang, basta may pera.
-                </span>
-              </div>
+              <CapyPeraWordmark size="sm" showTagline />
             </div>
 
             <button
               type="button"
               onClick={() => setNotificationsOpen(true)}
               aria-label="Open notifications and due alerts"
-              className="relative min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)]/80 hover:bg-[var(--capy-surface-muted)] shrink-0"
+              className="relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] hover:bg-[var(--capy-surface-muted)] shrink-0"
             >
               <Bell className="w-4 h-4" />
               {notificationCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold font-mono-num flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#F97316] text-white text-[10px] font-bold font-mono-num flex items-center justify-center shadow-xs">
                   {notificationCount > 9 ? '9+' : notificationCount}
                 </span>
               )}
@@ -167,14 +186,14 @@ const CapyPeraShell: React.FC = () => {
           <button
             type="button"
             onClick={() => openQuickAdd('chooser')}
-            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--capy-accent)] text-white text-sm font-semibold hover:opacity-90 shadow-sm"
+            className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#16A34A] to-[#15803D] text-white text-sm font-semibold hover:opacity-95 shadow-md shadow-emerald-600/25"
           >
             <Plus className="w-4 h-4" />
             <span>Quick Add Entry</span>
           </button>
 
           {/* Navigation */}
-          <nav className="space-y-1">
+          <nav className="space-y-1.5">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -183,7 +202,7 @@ const CapyPeraShell: React.FC = () => {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`w-full min-h-[42px] flex items-center gap-3 px-3.5 rounded-xl text-sm font-medium whitespace-nowrap ${
+                  className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 rounded-2xl text-sm font-medium whitespace-nowrap ${
                     active
                       ? 'bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] font-semibold'
                       : 'text-[var(--capy-text-muted)] hover:bg-[var(--capy-surface-muted)]/70 hover:text-[var(--capy-text)]'
@@ -197,7 +216,7 @@ const CapyPeraShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveTab('settings')}
-              className={`w-full min-h-[42px] flex items-center gap-3 px-3.5 rounded-xl text-sm font-medium whitespace-nowrap ${
+              className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 rounded-2xl text-sm font-medium whitespace-nowrap ${
                 activeTab === 'settings'
                   ? 'bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] font-semibold'
                   : 'text-[var(--capy-text-muted)] hover:bg-[var(--capy-surface-muted)]/70 hover:text-[var(--capy-text)]'
@@ -211,17 +230,20 @@ const CapyPeraShell: React.FC = () => {
 
         {/* Bottom Workspace Controls */}
         <div className="pt-4 border-t border-[var(--capy-border)] flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold truncate">{workspace.displayName}</p>
-            <p className="text-[11px] text-[var(--capy-text-muted)] truncate">
-              {authMode === 'authenticated' ? 'Cloud Sync' : 'Local Preview'}
-            </p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <CapybaraCoinLogo size="sm" animated={false} />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold truncate">{workspace.displayName}</p>
+              <p className="text-[11px] text-[var(--capy-text-muted)] truncate">
+                {authMode === 'authenticated' ? 'Cloud Sync' : 'Local Preview'}
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={toggleDayNight}
             aria-label="Toggle day or night mode"
-            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-[var(--capy-border)] hover:bg-[var(--capy-surface-muted)]"
+            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl border border-[var(--capy-border)] hover:bg-[var(--capy-surface-muted)] shrink-0"
           >
             {workspace.themeMode === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
@@ -230,30 +252,28 @@ const CapyPeraShell: React.FC = () => {
 
       {/* Main Content Wrapper */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Compact Glass Mobile Header (52px + safe area inset) */}
-        <header className="md:hidden sticky top-0 z-30 pt-safe border-b border-[var(--capy-border)] glass-nav">
-          <div className="h-13 px-4 flex items-center justify-between gap-4">
+        {/* Compact Glass Mobile Header */}
+        <header className="md:hidden sticky top-0 z-30 pt-safe border-b border-[var(--capy-border)]/70 glass-nav">
+          <div className="h-14 px-4 flex items-center justify-between gap-4">
             <button
               type="button"
               onClick={() => setActiveTab('dashboard')}
-              className="flex items-center gap-2 whitespace-nowrap shrink-0"
+              className="flex items-center gap-2.5 whitespace-nowrap shrink-0 min-h-[40px]"
             >
-              <div className="w-8 h-8 flex items-center justify-center shrink-0">
-                <CapybaraCoinLogo size="sm" />
-              </div>
-              <span className="font-display text-base font-bold tracking-tight">CapyPera</span>
+              <CapybaraCoinLogo size="sm" />
+              <CapyPeraWordmark size="sm" />
             </button>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setNotificationsOpen(true)}
                 aria-label="Open notifications and due alerts"
-                className="relative min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]"
+                className="relative min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-[var(--capy-surface)] border border-[var(--capy-border)] text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]"
               >
                 <Bell className="w-4 h-4" />
                 {notificationCount > 0 && (
-                  <span className="absolute top-1 right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-bold font-mono-num flex items-center justify-center">
+                  <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#F97316] text-white text-[9px] font-bold font-mono-num flex items-center justify-center">
                     {notificationCount > 9 ? '9+' : notificationCount}
                   </span>
                 )}
@@ -262,7 +282,7 @@ const CapyPeraShell: React.FC = () => {
                 type="button"
                 onClick={toggleDayNight}
                 aria-label="Toggle theme"
-                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-[var(--capy-surface)] border border-[var(--capy-border)] text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]"
               >
                 {workspace.themeMode === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
@@ -270,10 +290,10 @@ const CapyPeraShell: React.FC = () => {
                 type="button"
                 onClick={() => setActiveTab('settings')}
                 aria-label="Open settings"
-                className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl ${
+                className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl border transition-colors ${
                   activeTab === 'settings'
-                    ? 'bg-[var(--capy-accent-soft)] text-[var(--capy-accent)]'
-                    : 'text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]'
+                    ? 'bg-[var(--capy-accent)] text-white border-[var(--capy-accent)]'
+                    : 'bg-[var(--capy-surface)] border-[var(--capy-border)] text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]'
                 }`}
               >
                 <Settings className="w-4 h-4" />
@@ -283,10 +303,10 @@ const CapyPeraShell: React.FC = () => {
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-40 md:pb-12">
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 pb-32 md:pb-12">
           {isLoadingData ? (
             <div className="space-y-4">
-              <div className="h-36 rounded-3xl glass-surface animate-pulse" />
+              <div className="h-44 rounded-3xl glass-surface animate-pulse" />
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="h-44 rounded-3xl glass-surface animate-pulse" />
                 <div className="h-44 rounded-3xl glass-surface animate-pulse" />
@@ -297,8 +317,11 @@ const CapyPeraShell: React.FC = () => {
               {activeTab === 'dashboard' && (
                 <DashboardView
                   onNavigate={navigateTo}
-                  onQuickAdd={() => openQuickAdd('chooser')}
+                  onQuickAdd={(mode = 'chooser') => openQuickAdd(mode)}
                   onOpenDeposit={(accountId) => openQuickAdd('deposit', { accountId })}
+                  onOpenCardExpense={(cardId) =>
+                    openQuickAdd('expense', { cardId, paymentMethod: 'credit_card' })
+                  }
                   onOpenTransfer={(fromId) => openTransfer(fromId)}
                 />
               )}
@@ -324,19 +347,22 @@ const CapyPeraShell: React.FC = () => {
         </main>
       </div>
 
-      {/* Prominent Floating Action Button (FAB) */}
+      {/* Desktop Floating Action Button (mobile uses the center-notched + button in bottom bar) */}
       <button
         type="button"
         onClick={() => openQuickAdd('chooser')}
         aria-label="Quick add entry"
-        className="fixed right-4 bottom-20 md:right-7 md:bottom-7 z-40 h-14 w-14 rounded-2xl bg-[var(--capy-accent)] text-white shadow-lg flex items-center justify-center hover:opacity-95 active:scale-95"
+        className="hidden md:flex fixed right-7 bottom-7 z-40 h-14 w-14 rounded-full bg-gradient-to-br from-[#22C55E] to-[#15803D] text-white shadow-xl shadow-emerald-600/35 items-center justify-center hover:opacity-95 active:scale-95"
       >
         <Plus className="w-6 h-6" />
       </button>
 
-      {/* Mobile Persistent Glass Bottom Navigation Bar */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 h-16 pb-safe border-t border-[var(--capy-border)] glass-nav shadow-xl grid grid-cols-4 items-center">
-        {NAV_ITEMS.map((item) => {
+      {/* Mobile Dark Obsidian Bottom Dock with Center Raised Green + Button */}
+      <nav
+        aria-label="Primary mobile navigation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-50 h-[66px] pb-safe bg-[#14151B] text-white/65 border-t border-white/10 rounded-t-[24px] shadow-[0_-10px_30px_-10px_rgba(15,23,42,0.45)] grid grid-cols-5 items-center px-1"
+      >
+        {NAV_ITEMS.slice(0, 2).map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (
@@ -344,8 +370,40 @@ const CapyPeraShell: React.FC = () => {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className={`h-full flex flex-col items-center justify-center gap-1 px-1 ${
-                active ? 'text-[var(--capy-accent)] font-bold' : 'text-[var(--capy-text-muted)] font-medium'
+              className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
+                active ? 'text-[#FB923C] font-bold' : 'text-white/60 hover:text-white/90 font-medium'
+              }`}
+            >
+              <Icon className="w-5 h-5 shrink-0" />
+              <span className="text-[10px] tracking-tight truncate max-w-full">
+                {item.shortLabel}
+              </span>
+            </button>
+          );
+        })}
+
+        {/* Center Raised Green + Button */}
+        <div className="flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => openQuickAdd('chooser')}
+            aria-label="Quick add entry"
+            className="-mt-7 h-14 w-14 rounded-full bg-gradient-to-br from-[#22C55E] via-[#16A34A] to-[#15803D] text-white ring-[5px] ring-[var(--capy-bg)] shadow-[0_8px_22px_-3px_rgba(22,163,74,0.65)] flex items-center justify-center active:scale-95"
+          >
+            <Plus className="w-6 h-6 stroke-[2.5]" />
+          </button>
+        </div>
+
+        {NAV_ITEMS.slice(2).map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
+                active ? 'text-[#FB923C] font-bold' : 'text-white/60 hover:text-white/90 font-medium'
               }`}
             >
               <Icon className="w-5 h-5 shrink-0" />

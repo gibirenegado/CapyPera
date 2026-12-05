@@ -62,6 +62,7 @@
         "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "bankName": { "type": "string", "maxLength": 60 },
         "cardName": { "type": "string", "maxLength": 60 },
+        "cardNetwork": { "type": "string", "enum": ["visa", "mastercard", "amex", "jcb", "unionpay", "discover", "other"] },
         "last4": { "type": "string", "maxLength": 4 },
         "totalLimit": { "type": "number" },
         "hasMadnessLimit": { "type": "boolean" },

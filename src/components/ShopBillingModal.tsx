@@ -52,7 +52,7 @@ const SHOP_COLORS = [
   '#E02E24',
   '#3F624D',
   '#B45309',
-  '#6D28D9',
+  '#16A34A',
 ];
 
 function toDateTimeLocalValue(dateISO: string): string {
@@ -368,14 +368,14 @@ export const ShopBillingModal: React.FC<ShopBillingModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)]">
+      <div className="w-full max-w-2xl max-h-[88dvh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)]">
         {/* Modal Header */}
-        <div className="flex items-center justify-between gap-3 px-5 sm:px-6 pt-4 pb-3 border-b border-[var(--capy-border)]">
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 pt-4 pb-3 border-b border-[var(--capy-border)]">
           <div className="flex items-center gap-3 min-w-0">
             <div
               className="w-10 h-10 rounded-2xl flex items-center justify-center text-white shrink-0"

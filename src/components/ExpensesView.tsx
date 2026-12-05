@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { BillsAndPautangView } from './BillsAndPautangView';
+import { CategoryIconTile, formatDayGroupLabel } from './CategoryIconTile';
 import { ShopBillingModal } from './ShopBillingModal';
 import { SplitBillModal } from './SplitBillModal';
 import { TransactionHistoryModal } from './TransactionHistoryModal';
@@ -120,7 +121,9 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
 
-  // Custom Shop / Platform Manager & Clickable Shop Modal
+  // Collapsible Form & Custom Shop Manager State
+  const [showEntryForm, setShowEntryForm] = useState(false);
+  const [showCustomShopForm, setShowCustomShopForm] = useState(false);
   const [newPlatformName, setNewPlatformName] = useState('');
   const [activeShopModal, setActiveShopModal] = useState<string | null>(null);
 
@@ -286,6 +289,34 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
     () => filteredHistory.reduce((s, tx) => s + tx.amount, 0),
     [filteredHistory]
   );
+
+  const groupedByDay = useMemo(() => {
+    const groups: Array<{
+      dayKey: string;
+      label: string;
+      dayTotal: number;
+      items: typeof filteredHistory;
+    }> = [];
+    const indexMap = new Map<string, number>();
+
+    for (const tx of filteredHistory) {
+      const dayKey = tx.dateISO.slice(0, 10) || 'Unknown';
+      const existingIdx = indexMap.get(dayKey);
+      if (existingIdx !== undefined) {
+        groups[existingIdx].items.push(tx);
+        groups[existingIdx].dayTotal += tx.amount;
+      } else {
+        indexMap.set(dayKey, groups.length);
+        groups.push({
+          dayKey,
+          label: formatDayGroupLabel(dayKey),
+          dayTotal: tx.amount,
+          items: [tx],
+        });
+      }
+    }
+    return groups;
+  }, [filteredHistory]);
 
   const handleEntryKindSwitch = (kind: 'expense' | 'online') => {
     setError(null);
@@ -609,28 +640,45 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
           </span>
         </div>
 
-        <div className="flex flex-wrap p-1 rounded-2xl bg-[var(--capy-surface-muted)] gap-1">
-          {(
-            [
-              { id: 'spend', label: 'Spend & Orders' },
-              { id: 'bills', label: `Recurring Bills · ${recurringBills.length}` },
-              { id: 'pautang', label: `Pautang (Lent) · ${activePautangCount}` },
-              { id: 'borrowed', label: `Borrowed (Utang) · ${activeBorrowedCount}` },
-            ] as const
-          ).map((tab) => (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap p-1 rounded-2xl bg-[var(--capy-surface-muted)] gap-1">
+            {(
+              [
+                { id: 'spend', label: 'Spend & Orders' },
+                { id: 'bills', label: `Recurring Bills · ${recurringBills.length}` },
+                { id: 'pautang', label: `Pautang (Lent) · ${activePautangCount}` },
+                { id: 'borrowed', label: `Borrowed (Utang) · ${activeBorrowedCount}` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleSubTabChange(tab.id)}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
+                  currentSubTab === tab.id
+                    ? 'bg-[var(--capy-accent)] text-white shadow-sm'
+                    : 'text-[var(--capy-text-muted)] hover:text-[var(--capy-text)]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {currentSubTab === 'spend' && (
             <button
-              key={tab.id}
               type="button"
-              onClick={() => handleSubTabChange(tab.id)}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
-                currentSubTab === tab.id
-                  ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                  : 'text-[var(--capy-text-muted)] hover:text-[var(--capy-text)]'
+              onClick={() => setShowEntryForm((v) => !v)}
+              className={`min-h-[40px] inline-flex items-center gap-1.5 px-4 rounded-xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 ${
+                showEntryForm
+                  ? 'border border-[var(--capy-border)] bg-[var(--capy-bg)] text-[var(--capy-text)] hover:bg-[var(--capy-surface-muted)]'
+                  : 'bg-[var(--capy-accent)] text-white hover:opacity-90 shadow-xs'
               }`}
             >
-              {tab.label}
+              {showEntryForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              <span>{showEntryForm ? 'Close Form' : 'Log Spend / Order'}</span>
             </button>
-          ))}
+          )}
         </div>
       </section>
 
@@ -638,7 +686,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
         <BillsAndPautangView controlledTab={currentSubTab} />
       ) : (
         <>
-      {/* Inline Expense / Online Order Entry Form */}
+      {/* Collapsible Expense / Online Order Entry Form */}
+      {showEntryForm && (
       <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="min-w-0">
@@ -1174,6 +1223,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
           </div>
         </form>
       </section>
+      )}
 
       {/* Clickable Online Shops & SOA Billing Strip */}
       <section className="space-y-3">
@@ -1206,16 +1256,17 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className="w-8 h-8 rounded-xl flex items-center justify-center text-white shrink-0 shadow-xs"
                       style={{
-                        backgroundColor: shopSum?.shop.accentColor || 'var(--capy-accent)',
+                        backgroundColor: shopSum?.shop.accentColor || '#15803D',
                       }}
-                    />
+                    >
+                      <ShoppingBag className="w-4 h-4" />
+                    </div>
                     <span className="text-xs font-bold truncate">{plat}</span>
                   </div>
-                  <ShoppingBag className="w-3.5 h-3.5 text-[var(--capy-text-muted)] shrink-0" />
                 </div>
 
                 <div className="min-w-0">
@@ -1265,21 +1316,21 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
         </div>
       </section>
 
-      {/* Expense & Online Order History */}
+      {/* Expense & Online Order History (Grouped by Day) */}
       <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold tracking-tight">Expense History</h2>
+            <h2 className="text-lg font-bold tracking-tight">Expenses List</h2>
             <p className="text-xs text-[var(--capy-text-muted)] font-mono-num">
               {filteredHistory.length} entries · Total {formatPHP(filteredTotal)}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex p-1 rounded-xl bg-[var(--capy-surface-muted)]">
+            <div className="inline-flex flex-wrap gap-1.5">
               {(
                 [
-                  { id: 'all', label: 'All' },
+                  { id: 'all', label: 'All Entries' },
                   { id: 'expense', label: 'Expenses & Bills' },
                   { id: 'online', label: 'Online Orders' },
                 ] as const
@@ -1288,10 +1339,10 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setHistoryTypeFilter(tab.id)}
-                  className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  className={`min-h-[36px] px-3.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap ${
                     historyTypeFilter === tab.id
-                      ? 'bg-[var(--capy-surface)] text-[var(--capy-text)] shadow-xs'
-                      : 'text-[var(--capy-text-muted)]'
+                      ? 'bg-[#F97316] text-white shadow-sm shadow-orange-500/25'
+                      : 'border border-[var(--capy-border)] bg-[var(--capy-bg)] text-[var(--capy-text-muted)] hover:text-[var(--capy-text)]'
                   }`}
                 >
                   {tab.label}
@@ -1302,17 +1353,17 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             <button
               type="button"
               onClick={() => setShowHistoryModal(true)}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] text-xs font-semibold hover:bg-[var(--capy-surface-muted)]"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] text-xs font-semibold text-[#F97316] hover:bg-[var(--capy-surface-muted)] whitespace-nowrap"
             >
-              <History className="w-3.5 h-3.5 text-[var(--capy-accent)]" />
-              <span>Export / Full Ledger</span>
+              <History className="w-3.5 h-3.5" />
+              <span>Full Ledger &rsaquo;</span>
             </button>
           </div>
         </div>
 
-        {/* Search, Platform Filter, Month & Custom Shop Adder */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-center">
-          <div className="lg:col-span-4 relative">
+        {/* Search, Platform Filter, Month & Custom Shop Toggle */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center">
+          <div className="lg:col-span-5 relative">
             <Search className="w-4 h-4 text-[var(--capy-text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -1323,7 +1374,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             />
           </div>
 
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-3">
             <select
               value={platformFilter}
               onChange={(e) => setPlatformFilter(e.target.value)}
@@ -1353,31 +1404,45 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             </select>
           </div>
 
+          <div className="lg:col-span-2">
+            <button
+              type="button"
+              onClick={() => setShowCustomShopForm((v) => !v)}
+              className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] text-xs font-semibold hover:bg-[var(--capy-surface-muted)] whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5 text-[var(--capy-accent)]" />
+              <span>{showCustomShopForm ? 'Hide' : 'Add Shop'}</span>
+            </button>
+          </div>
+        </div>
+
+        {showCustomShopForm && (
           <form
             onSubmit={async (e) => {
               e.preventDefault();
               if (!newPlatformName.trim()) return;
               await addCustomPlatform(newPlatformName);
               setNewPlatformName('');
+              setShowCustomShopForm(false);
             }}
-            className="sm:col-span-2 lg:col-span-4 flex items-center gap-2"
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] p-3"
           >
             <input
               type="text"
               maxLength={FIELD_LIMITS.platform}
               value={newPlatformName}
               onChange={(e) => setNewPlatformName(e.target.value)}
-              placeholder="Add custom shop (e.g. Shein)"
-              className="flex-1 min-h-[40px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 text-xs"
+              placeholder="Custom shop name (e.g. Shein, Zalora)"
+              className="flex-1 min-h-[38px] rounded-xl border border-[var(--capy-border)] bg-[var(--capy-surface)] px-3 text-xs"
             />
             <button
               type="submit"
-              className="min-h-[40px] px-3 rounded-xl border border-[var(--capy-border)] text-xs font-semibold hover:bg-[var(--capy-surface-muted)] whitespace-nowrap"
+              className="min-h-[38px] px-4 rounded-xl bg-[var(--capy-accent)] text-white text-xs font-semibold hover:opacity-90 whitespace-nowrap"
             >
-              Add Shop
+              Save Custom Shop
             </button>
           </form>
-        </div>
+        )}
 
         {(workspace.customPlatforms || []).length > 0 && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--capy-text-muted)]">
@@ -1396,52 +1461,84 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
           </div>
         )}
 
-        {/* History List */}
-        {filteredHistory.length === 0 ? (
+        {/* Grouped-by-Day History Cards */}
+        {groupedByDay.length === 0 ? (
           <p className="text-sm text-[var(--capy-text-muted)] py-8 text-center border border-dashed border-[var(--capy-border)] rounded-2xl">
             No expenses or online orders match this filter yet.
           </p>
         ) : (
-          <div className="divide-y divide-[var(--capy-border)]">
-            {filteredHistory.map((tx) => (
-              <div key={tx.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold break-words">{tx.merchant}</p>
-                  <p className="text-xs text-[var(--capy-text-muted)] break-words">
-                    {tx.platform} · {tx.category} · {tx.paymentMethod.toUpperCase()} ({tx.sourceLabel}) ·{' '}
-                    {tx.dateISO.replace('T', ' ')}
-                    {tx.isForSomeoneElse ? ` · For ${tx.borrowerName}` : ''}
-                  </p>
-                  {tx.notes && (
-                    <p className="text-[11px] text-[var(--capy-text-muted)] break-words mt-0.5">{tx.notes}</p>
-                  )}
+          <div className="space-y-4">
+            {groupedByDay.map((group) => (
+              <div
+                key={group.dayKey}
+                className="rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)]/70 p-4 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 pb-1">
+                  <h3 className="text-sm font-bold tracking-tight">{group.label}</h3>
+                  <span className="text-xs font-semibold font-mono-num text-[#F97316]">
+                    {formatPHP(group.dayTotal)}
+                  </span>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
-                  {tx.isForSomeoneElse && tx.type === 'card_charge' && (
-                    <button
-                      type="button"
-                      onClick={() => toggleTransactionBorrowerSettled(tx.id)}
-                      className={`px-2.5 py-1 rounded-lg border text-xs font-medium whitespace-nowrap ${
-                        tx.borrowerSettled
-                          ? 'border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
-                          : 'border-[var(--capy-border)] text-[var(--capy-text-muted)]'
-                      }`}
-                    >
-                      {tx.borrowerSettled ? 'Settled' : 'Collect'}
-                    </button>
-                  )}
-                  <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
-                    <span className="text-sm font-bold font-mono-num">{formatPHP(tx.amount)}</span>
-                    <button
-                      type="button"
-                      onClick={() => deleteTransaction(tx.id)}
-                      aria-label={`Delete ${tx.merchant}`}
-                      className="p-2 rounded-lg text-[var(--capy-text-muted)] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                <div className="divide-y divide-[var(--capy-border)]">
+                  {group.items.map((tx) => {
+                    const timeStr = tx.dateISO.includes('T')
+                      ? tx.dateISO.split('T')[1]?.slice(0, 5)
+                      : '';
+                    return (
+                      <div
+                        key={tx.id}
+                        className="py-3 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0"
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <CategoryIconTile tx={tx} size="md" />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold truncate">{tx.merchant}</p>
+                            <p className="text-xs text-[var(--capy-text-muted)] truncate">
+                              {timeStr ? `${timeStr} · ` : ''}
+                              {tx.platform !== 'In-Store' ? `${tx.platform} · ` : ''}
+                              {tx.category} · {tx.sourceLabel}
+                              {tx.isForSomeoneElse ? ` · For ${tx.borrowerName}` : ''}
+                            </p>
+                            {tx.notes && (
+                              <p className="text-[11px] text-[var(--capy-text-muted)] break-words mt-0.5">
+                                {tx.notes}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0 pl-13 sm:pl-0">
+                          {tx.isForSomeoneElse && tx.type === 'card_charge' && (
+                            <button
+                              type="button"
+                              onClick={() => toggleTransactionBorrowerSettled(tx.id)}
+                              className={`px-2.5 py-1 rounded-lg border text-xs font-medium whitespace-nowrap ${
+                                tx.borrowerSettled
+                                  ? 'border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300'
+                                  : 'border-[var(--capy-border)] text-[var(--capy-text-muted)]'
+                              }`}
+                            >
+                              {tx.borrowerSettled ? 'Settled' : 'Collect'}
+                            </button>
+                          )}
+                          <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
+                            <span className="text-sm font-bold font-mono-num">
+                              {formatPHP(tx.amount)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => deleteTransaction(tx.id)}
+                              aria-label={`Delete ${tx.merchant}`}
+                              className="p-2 rounded-lg text-[var(--capy-text-muted)] hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ))}
@@ -1482,6 +1579,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
           isCustomPlatform={(workspace.customPlatforms || []).includes(activeShopModal)}
           onClose={() => setActiveShopModal(null)}
           onPrefillOrder={(plat, asInstallment) => {
+            setShowEntryForm(true);
             setEntryKind('online');
             setCategory('Online Shopping');
             setPlatform(plat);

@@ -954,7 +954,19 @@ export interface StatementDueReminder {
   sourceId: string;
 }
 
+export interface IncomingSalaryAlert {
+  cycleKey: string;
+  monthKey: string;
+  cutoffCycle: CutoffCycle;
+  payDateISO: string;
+  daysUntil: number;
+  expectedAmount: number;
+  label: string;
+  isMonthly: boolean;
+}
+
 export interface NotificationSummary {
+  salaryAlerts: IncomingSalaryAlert[];
   overduePautang: Pautang[];
   upcomingPautang: Pautang[];
   overdueBorrowed: BorrowedDebt[];
@@ -970,6 +982,91 @@ function diffDaysISO(fromISO: string, toISO: string): number {
   const a = new Date(fy, fm - 1, fd).getTime();
   const b = new Date(ty, tm - 1, td).getTime();
   return Math.round((b - a) / 86400000);
+}
+
+export function computeUpcomingSalaryAlerts(
+  workspace: UserWorkspace | undefined,
+  transactions: Transaction[] = [],
+  dismissedCycleKeys: string[] = [],
+  todayISO = getTodayISO()
+): IncomingSalaryAlert[] {
+  if (!workspace) return [];
+  const curMonth = todayISO.slice(0, 7) || getCurrentMonthKey();
+  const monthsToCheck = [shiftMonthKey(curMonth, -1), curMonth, shiftMonthKey(curMonth, 1)];
+  const dismissedSet = new Set(dismissedCycleKeys);
+  const alerts: IncomingSalaryAlert[] = [];
+
+  const isCycleConfirmed = (cycleKey: string, monthKey: string, cutoffCycle: CutoffCycle) => {
+    if (dismissedSet.has(cycleKey)) return true;
+    const tag = `[SalaryCycle:${cycleKey}]`;
+    return transactions.some(
+      (tx) =>
+        tx.type === 'income' &&
+        (tx.notes.includes(tag) ||
+          (tx.category === 'Salary' &&
+            tx.cutoffCycle === cutoffCycle &&
+            tx.dateISO.slice(0, 7) === monthKey))
+    );
+  };
+
+  for (const monthKey of monthsToCheck) {
+    if (workspace.salarySchedule === 'monthly') {
+      if (workspace.monthlySalary > 0) {
+        const payDateISO = clampDateISO(monthKey, 15);
+        const cycleKey = `${monthKey}-15`;
+        const daysUntil = diffDaysISO(todayISO, payDateISO);
+        if (daysUntil <= 5 && daysUntil >= -7 && !isCycleConfirmed(cycleKey, monthKey, '15th')) {
+          alerts.push({
+            cycleKey,
+            monthKey,
+            cutoffCycle: '15th',
+            payDateISO,
+            daysUntil,
+            expectedAmount: workspace.monthlySalary,
+            label: 'Monthly Salary',
+            isMonthly: true,
+          });
+        }
+      }
+    } else {
+      if (workspace.cutoff15Allocation > 0) {
+        const payDateISO = clampDateISO(monthKey, 15);
+        const cycleKey = `${monthKey}-15`;
+        const daysUntil = diffDaysISO(todayISO, payDateISO);
+        if (daysUntil <= 5 && daysUntil >= -7 && !isCycleConfirmed(cycleKey, monthKey, '15th')) {
+          alerts.push({
+            cycleKey,
+            monthKey,
+            cutoffCycle: '15th',
+            payDateISO,
+            daysUntil,
+            expectedAmount: workspace.cutoff15Allocation,
+            label: '15th Cutoff Salary',
+            isMonthly: false,
+          });
+        }
+      }
+      if (workspace.cutoff30Allocation > 0) {
+        const payDateISO = clampDateISO(monthKey, 30);
+        const cycleKey = `${monthKey}-30`;
+        const daysUntil = diffDaysISO(todayISO, payDateISO);
+        if (daysUntil <= 5 && daysUntil >= -7 && !isCycleConfirmed(cycleKey, monthKey, '30th')) {
+          alerts.push({
+            cycleKey,
+            monthKey,
+            cutoffCycle: '30th',
+            payDateISO,
+            daysUntil,
+            expectedAmount: workspace.cutoff30Allocation,
+            label: '30th Cutoff Salary',
+            isMonthly: false,
+          });
+        }
+      }
+    }
+  }
+
+  return alerts.sort((a, b) => a.payDateISO.localeCompare(b.payDateISO));
 }
 
 export function getCardDueCountdown(
@@ -991,12 +1088,29 @@ export function computeNotificationSummary(
   debts: BorrowedDebt[],
   cardSummaries: CardSummary[],
   shopSummaries: ShopBillingSummary[],
-  todayISO = getTodayISO()
+  todayISO = getTodayISO(),
+  salaryOptions?: {
+    workspace?: UserWorkspace;
+    transactions?: Transaction[];
+    dismissedSalaryCycles?: string[];
+    snoozedNotifications?: Record<string, string>;
+  }
 ): NotificationSummary {
+  const snoozedMap = salaryOptions?.snoozedNotifications || {};
+  const isSnoozedToday = (notifId: string) => snoozedMap[notifId] === todayISO;
+
+  const salaryAlerts = computeUpcomingSalaryAlerts(
+    salaryOptions?.workspace,
+    salaryOptions?.transactions || [],
+    salaryOptions?.dismissedSalaryCycles || [],
+    todayISO
+  ).filter((alert) => !isSnoozedToday(`salary-${alert.cycleKey}`));
+
   const overduePautang: Pautang[] = [];
   const upcomingPautang: Pautang[] = [];
   for (const p of pautangList) {
     if (p.status === 'paid') continue;
+    if (isSnoozedToday(`pautang-${p.id}`)) continue;
     const rem = Math.max(0, p.amountLent - p.amountPaid);
     if (rem <= 0) continue;
     const days = diffDaysISO(todayISO, p.plannedPaymentDate);
@@ -1008,6 +1122,7 @@ export function computeNotificationSummary(
   const upcomingBorrowed: BorrowedDebt[] = [];
   for (const d of debts) {
     if (d.status === 'paid') continue;
+    if (isSnoozedToday(`debt-${d.id}`)) continue;
     const rem = Math.max(0, d.amountBorrowed - d.amountRepaid);
     if (rem <= 0) continue;
     const days = diffDaysISO(todayISO, d.dueDate);
@@ -1018,6 +1133,7 @@ export function computeNotificationSummary(
   const dueStatements: StatementDueReminder[] = [];
   for (const cs of cardSummaries) {
     if (cs.monthlyDueRemaining <= 0.01) continue;
+    if (isSnoozedToday(`cc-${cs.card.id}`)) continue;
     const days = diffDaysISO(todayISO, cs.cycleInfo.dueDateISO);
     if (days <= 7 && days >= -30) {
       dueStatements.push({
@@ -1035,6 +1151,7 @@ export function computeNotificationSummary(
   }
   for (const ss of shopSummaries) {
     if (!ss.shop.hasSoaDue || ss.monthlyDueRemaining <= 0.01) continue;
+    if (isSnoozedToday(`shop-${ss.shop.id}`)) continue;
     const days = diffDaysISO(todayISO, ss.cycleInfo.dueDateISO);
     if (days <= 7 && days >= -30) {
       dueStatements.push({
@@ -1054,6 +1171,7 @@ export function computeNotificationSummary(
   dueStatements.sort((a, b) => a.daysUntilDue - b.daysUntilDue);
 
   const totalCount =
+    salaryAlerts.length +
     overduePautang.length +
     upcomingPautang.length +
     overdueBorrowed.length +
@@ -1061,6 +1179,7 @@ export function computeNotificationSummary(
     dueStatements.length;
 
   return {
+    salaryAlerts,
     overduePautang,
     upcomingPautang,
     overdueBorrowed,
@@ -1075,49 +1194,49 @@ export const BG_PRESETS: Record<
   { label: string; lightHex: string; darkHex: string; accent: string; accentDark: string }
 > = {
   sand: {
-    label: 'Warm Capybara Sand',
+    label: 'Studio Green',
+    lightHex: '#F5F9F6',
+    darkHex: '#0D1310',
+    accent: '#15803D',
+    accentDark: '#16A34A',
+  },
+  sage: {
+    label: 'Emerald Mint',
+    lightHex: '#F3F7F5',
+    darkHex: '#101714',
+    accent: '#059669',
+    accentDark: '#10B981',
+  },
+  lavender: {
+    label: 'Forest Pine',
+    lightHex: '#F2F7F4',
+    darkHex: '#0E1612',
+    accent: '#166534',
+    accentDark: '#22C55E',
+  },
+  slate: {
+    label: 'Royal Blue',
+    lightHex: '#F2F6FC',
+    darkHex: '#0D1321',
+    accent: '#2563EB',
+    accentDark: '#60A5FA',
+  },
+  classic: {
+    label: 'Warm Sand',
     lightHex: '#FAF7F2',
     darkHex: '#161513',
     accent: '#3F624D',
     accentDark: '#6BA37F',
   },
-  sage: {
-    label: 'Sage Green',
-    lightHex: '#F3F7F4',
-    darkHex: '#121814',
-    accent: '#35604A',
-    accentDark: '#6EB58A',
-  },
-  lavender: {
-    label: 'Soft Lavender',
-    lightHex: '#F6F4FA',
-    darkHex: '#17141E',
-    accent: '#5C4D82',
-    accentDark: '#9D8CD6',
-  },
-  slate: {
-    label: 'Midnight Slate',
-    lightHex: '#F3F6FA',
-    darkHex: '#0F172A',
-    accent: '#2B5B84',
-    accentDark: '#60A5FA',
-  },
-  classic: {
-    label: 'Classic Neutral',
-    lightHex: '#FFFFFF',
-    darkHex: '#0B0C0E',
-    accent: '#27302A',
-    accentDark: '#7FB38E',
-  },
 };
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
-  if (clean.length !== 6) return [250, 247, 242];
+  if (clean.length !== 6) return [246, 247, 251];
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
-  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return [250, 247, 242];
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return [246, 247, 251];
   return [r, g, b];
 }
 
@@ -1150,17 +1269,17 @@ export function applyWorkspaceTheme(
   if (preset === 'custom') {
     const customRgb = hexToRgb(customHex);
     if (mode === 'dark') {
-      bg = mixRgb([18, 19, 22], customRgb, 0.16);
-      surface = mixRgb([28, 29, 34], customRgb, 0.12);
-      surfaceMuted = mixRgb([38, 39, 45], customRgb, 0.14);
-      border = mixRgb([54, 56, 64], customRgb, 0.15);
-      accent = '#6BA37F';
+      bg = mixRgb([13, 15, 23], customRgb, 0.16);
+      surface = mixRgb([22, 25, 37], customRgb, 0.12);
+      surfaceMuted = mixRgb([31, 36, 51], customRgb, 0.14);
+      border = mixRgb([44, 50, 70], customRgb, 0.15);
+      accent = '#16A34A';
     } else {
-      bg = mixRgb([252, 252, 252], customRgb, 0.18);
+      bg = mixRgb([248, 249, 253], customRgb, 0.18);
       surface = '#FFFFFF';
-      surfaceMuted = mixRgb([244, 244, 246], customRgb, 0.16);
-      border = mixRgb([224, 224, 228], customRgb, 0.22);
-      accent = '#3F624D';
+      surfaceMuted = mixRgb([239, 240, 246], customRgb, 0.16);
+      border = mixRgb([225, 227, 236], customRgb, 0.22);
+      accent = '#15803D';
     }
   } else {
     const p = BG_PRESETS[preset] ?? BG_PRESETS.sand;
@@ -1173,13 +1292,14 @@ export function applyWorkspaceTheme(
       border = mixRgb(baseRgb, [255, 255, 255], 0.14);
       accent = p.accentDark;
     } else {
-      surface = preset === 'classic' ? '#FAFAFB' : '#FFFFFF';
-      surfaceMuted = mixRgb(baseRgb, [0, 0, 0], 0.04);
-      border = mixRgb(baseRgb, [0, 0, 0], 0.10);
+      surface = '#FFFFFF';
+      surfaceMuted = mixRgb(baseRgb, [17, 24, 39], 0.045);
+      border = mixRgb(baseRgb, [17, 24, 39], 0.10);
       accent = p.accent;
     }
   }
 
+  const [ar, ag, ab] = hexToRgb(accent);
   root.style.setProperty('--capy-bg', bg);
   root.style.setProperty('--capy-surface', surface);
   root.style.setProperty('--capy-surface-muted', surfaceMuted);
@@ -1187,7 +1307,7 @@ export function applyWorkspaceTheme(
   root.style.setProperty('--capy-accent', accent);
   root.style.setProperty(
     '--capy-accent-soft',
-    mode === 'dark' ? 'rgba(107, 163, 127, 0.16)' : 'rgba(63, 98, 77, 0.10)'
+    `rgba(${ar}, ${ag}, ${ab}, ${mode === 'dark' ? 0.18 : 0.11})`
   );
 }
 

@@ -1,12 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="112" fill="#3F624D"/>
-  <circle cx="256" cy="276" r="144" fill="#A67B5B"/>
-  <ellipse cx="256" cy="306" rx="92" ry="66" fill="#C49A76"/>
-  <circle cx="174" cy="186" r="28" fill="#8C6245"/>
-  <circle cx="338" cy="186" r="28" fill="#8C6245"/>
-  <circle cx="206" cy="248" r="12" fill="#2A1F18"/>
-  <circle cx="306" cy="248" r="12" fill="#2A1F18"/>
-  <ellipse cx="256" cy="292" rx="34" ry="22" fill="#5D4031"/>
-  <circle cx="256" cy="112" r="46" fill="#F2B134"/>
-  <path d="M256 88V136M242 98H264C272 98 276 103 276 110C276 117 272 122 264 122H242" stroke="#3F624D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="capyBadgeGrad" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#16A34A"/>
+      <stop offset="55%" stop-color="#15803D"/>
+      <stop offset="100%" stop-color="#0F5132"/>
+    </linearGradient>
+    <linearGradient id="capyCoinGrad" x1="292" y1="102" x2="396" y2="206" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="50%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="124" fill="url(#capyBadgeGrad)"/>
+  <rect x="10" y="10" width="492" height="492" rx="116" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="4"/>
+  <circle cx="178" cy="186" r="28" fill="#D1FAE5" fill-opacity="0.88"/>
+  <path d="M 140 388 C 138 308 152 212 198 184 C 234 162 308 166 346 190 C 374 208 382 238 378 268 C 374 294 352 308 318 310 L 292 310 C 288 338 296 364 310 388 Z" fill="#FDFBF7"/>
+  <path d="M 248 228 Q 266 238 284 228" stroke="#14532D" stroke-width="12" stroke-linecap="round" fill="none"/>
+  <ellipse cx="348" cy="236" rx="9" ry="7" fill="#14532D"/>
+  <circle cx="346" cy="148" r="56" fill="url(#capyCoinGrad)" stroke="#15803D" stroke-width="10"/>
+  <path d="M 332 174 V 122 H 352 C 363 122 370 128 370 137 C 370 146 363 152 352 152 H 332" stroke="#14532D" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M 323 134 H 376 M 323 146 H 376" stroke="#14532D" stroke-width="7" stroke-linecap="round"/>
 </svg>

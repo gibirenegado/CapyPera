@@ -342,11 +342,11 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
           {/* Utilities & Housing */}
           <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-[var(--capy-accent-soft)] flex items-center justify-center">
-                <Receipt className="w-4 h-4 text-[var(--capy-accent)]" />
+              <div className="w-9 h-9 rounded-xl bg-orange-500 text-white flex items-center justify-center shadow-xs shrink-0">
+                <Receipt className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="text-base font-bold">Utilities, Housing & Subscriptions</h2>
+                <h2 className="text-base font-bold">Utilities, Housing &amp; Subscriptions</h2>
                 <p className="text-xs text-[var(--capy-text-muted)]">Rent, Meralco, Water, Internet/Fiber</p>
               </div>
             </div>
@@ -368,7 +368,11 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
                     Number(bill.lastPaidDate.slice(8, 10)) < bill.dueDay;
                   return (
                     <div key={bill.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
-                      <div className="min-w-0">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white shadow-xs ${isPaid ? 'bg-emerald-500' : 'bg-[#F97316]'}`}>
+                          <Receipt className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-semibold break-words">{bill.name}</p>
                           {linkedCard && (
@@ -386,6 +390,7 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
                               }${paidEarly ? ' (Advance)' : ''}`
                             : 'Unpaid'}
                         </p>
+                        </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
@@ -440,8 +445,8 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
           {/* Government Statutory & Voluntary Contributions */}
           <section className="rounded-3xl glass-surface p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-[var(--capy-accent-soft)] flex items-center justify-center">
-                <Landmark className="w-4 h-4 text-[var(--capy-accent)]" />
+              <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs shrink-0">
+                <Landmark className="w-4 h-4" />
               </div>
               <div>
                 <h2 className="text-base font-bold">Government Contributions</h2>
@@ -468,7 +473,11 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
                     Number(bill.lastPaidDate.slice(8, 10)) < bill.dueDay;
                   return (
                     <div key={bill.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
-                      <div className="min-w-0">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white shadow-xs ${isPaid ? 'bg-emerald-500' : 'bg-blue-600'}`}>
+                          <Landmark className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-semibold break-words">{bill.name}</p>
                           {linkedCard && (
@@ -486,6 +495,7 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
                               }${paidEarly ? ' (Advance)' : ''}`
                             : 'Unpaid'}
                         </p>
+                        </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
@@ -581,25 +591,30 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
                       key={item.id}
                       className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0"
                     >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-bold break-words">{item.borrowerName}</span>
-                          {isOverdue && (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
-                              <AlertTriangle className="w-3.5 h-3.5" />
-                              Overdue
-                            </span>
-                          )}
-                          <span className="text-xs text-[var(--capy-text-muted)]">
-                            · {item.status === 'paid' ? 'Paid in full' : item.status === 'partial' ? 'Partially Paid' : 'Unpaid'}
-                          </span>
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white shadow-xs ${item.status === 'paid' ? 'bg-emerald-500' : 'bg-emerald-600'}`}>
+                          <HandCoins className="w-4 h-4" />
                         </div>
-                        <p className="text-xs text-[var(--capy-text-muted)] font-mono-num break-words">
-                          Lent {formatPHP(item.amountLent)} on {item.dateLent} · Due {item.plannedPaymentDate} · Paid {formatPHP(item.amountPaid)}
-                        </p>
-                        {item.notes && (
-                          <p className="text-xs text-[var(--capy-text-muted)] break-words">{item.notes}</p>
-                        )}
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-bold break-words">{item.borrowerName}</span>
+                            {isOverdue && (
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                                Overdue
+                              </span>
+                            )}
+                            <span className="text-xs text-[var(--capy-text-muted)]">
+                              · {item.status === 'paid' ? 'Paid in full' : item.status === 'partial' ? 'Partially Paid' : 'Unpaid'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--capy-text-muted)] font-mono-num break-words">
+                            Lent {formatPHP(item.amountLent)} on {item.dateLent} · Due {item.plannedPaymentDate} · Paid {formatPHP(item.amountPaid)}
+                          </p>
+                          {item.notes && (
+                            <p className="text-xs text-[var(--capy-text-muted)] break-words">{item.notes}</p>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
@@ -687,25 +702,30 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
                       key={debt.id}
                       className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0"
                     >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-bold break-words">{debt.lenderName}</span>
-                          {isOverdue && (
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
-                              <AlertTriangle className="w-3.5 h-3.5" />
-                              Overdue
-                            </span>
-                          )}
-                          <span className="text-xs text-[var(--capy-text-muted)]">
-                            · {debt.status === 'paid' ? 'Paid in full' : debt.status === 'partial' ? 'Partially Paid' : 'Unpaid'}
-                          </span>
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white shadow-xs ${debt.status === 'paid' ? 'bg-emerald-500' : 'bg-[#F97316]'}`}>
+                          <HandCoins className="w-4 h-4" />
                         </div>
-                        <p className="text-xs text-[var(--capy-text-muted)] font-mono-num break-words">
-                          Borrowed {formatPHP(debt.amountBorrowed)} on {debt.dateBorrowed} · Due {debt.dueDate} · Repaid {formatPHP(debt.amountRepaid)}
-                        </p>
-                        {debt.notes && (
-                          <p className="text-xs text-[var(--capy-text-muted)] break-words">{debt.notes}</p>
-                        )}
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-bold break-words">{debt.lenderName}</span>
+                            {isOverdue && (
+                              <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 dark:text-amber-400">
+                                <AlertTriangle className="w-3.5 h-3.5" />
+                                Overdue
+                              </span>
+                            )}
+                            <span className="text-xs text-[var(--capy-text-muted)]">
+                              · {debt.status === 'paid' ? 'Paid in full' : debt.status === 'partial' ? 'Partially Paid' : 'Unpaid'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[var(--capy-text-muted)] font-mono-num break-words">
+                            Borrowed {formatPHP(debt.amountBorrowed)} on {debt.dateBorrowed} · Due {debt.dueDate} · Repaid {formatPHP(debt.amountRepaid)}
+                          </p>
+                          {debt.notes && (
+                            <p className="text-xs text-[var(--capy-text-muted)] break-words">{debt.notes}</p>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
@@ -756,7 +776,7 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
             if (e.target === e.currentTarget) setShowBillModal(false);
           }}
         >
-          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">{editingBill ? 'Edit Recurring Bill' : 'Add Recurring Bill'}</h3>
               <button type="button" onClick={() => setShowBillModal(false)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">
@@ -936,7 +956,7 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
             if (e.target === e.currentTarget) setUpdatingAmountBill(null);
           }}
         >
-          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Update {updatingAmountBill.name} Bill</h3>
               <button type="button" onClick={() => setUpdatingAmountBill(null)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">
@@ -1015,7 +1035,7 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
             if (e.target === e.currentTarget) setPayingBill(null);
           }}
         >
-          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Pay {payingBill.name}</h3>
               <button type="button" onClick={() => setPayingBill(null)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">
@@ -1259,7 +1279,7 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
             if (e.target === e.currentTarget) setShowPautangModal(false);
           }}
         >
-          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Record Pautang</h3>
               <button type="button" onClick={() => setShowPautangModal(false)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">
@@ -1375,7 +1395,7 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
             if (e.target === e.currentTarget) setCollectingPautang(null);
           }}
         >
-          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Collect from {collectingPautang.borrowerName}</h3>
               <button type="button" onClick={() => setCollectingPautang(null)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">
@@ -1448,7 +1468,7 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
             if (e.target === e.currentTarget) setShowBorrowedModal(false);
           }}
         >
-          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Record Borrowed Money (Utang)</h3>
               <button type="button" onClick={() => setShowBorrowedModal(false)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">
@@ -1564,7 +1584,7 @@ export const BillsAndPautangView: React.FC<BillsAndPautangViewProps> = ({ contro
             if (e.target === e.currentTarget) setRepayingDebt(null);
           }}
         >
-          <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
+          <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold">Repay {repayingDebt.lenderName}</h3>
               <button type="button" onClick={() => setRepayingDebt(null)} className="p-2 rounded-xl hover:bg-[var(--capy-surface-muted)]">

@@ -19,6 +19,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   serverTimestamp,
@@ -26,6 +27,7 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type DocumentReference,
 } from 'firebase/firestore';
 import {
   auth,
@@ -43,7 +45,6 @@ import {
   getNowDateTimeLocal,
   getTodayISO,
 } from '../lib/financeMath';
-import { buildSampleDataset } from '../lib/sampleData';
 import {
   BNPL_TERM_PRESETS,
   FIELD_LIMITS,
@@ -53,6 +54,7 @@ import {
   type BillingSourceType,
   type BillPaymentMethodType,
   type BorrowedDebt,
+  type CardNetwork,
   type CreditCard,
   type CutoffCycle,
   type Installment,
@@ -153,30 +155,29 @@ function defaultWorkspace(userId: string, email: string, displayName: string): U
     email: clampStr(email, 256),
     displayName: clampStr(displayName || 'CapyPera User', FIELD_LIMITS.displayName) || 'CapyPera User',
     salarySchedule: 'bimonthly',
-    monthlySalary: 65000,
-    cutoff15Allocation: 32500,
-    cutoff30Allocation: 32500,
+    monthlySalary: 0,
+    cutoff15Allocation: 0,
+    cutoff30Allocation: 0,
     themeMode: cachedMode,
     bgPreset: cachedPreset,
     customBgHex: cachedHex,
     customPlatforms: [],
-    hasSampleData: true,
+    hasSampleData: false,
   };
 }
 
 function buildGuestInitialSnapshot(): GuestSnapshot {
   const userId = 'guest-local';
-  const sample = buildSampleDataset();
   return {
-    workspace: defaultWorkspace(userId, 'guest@capypera.local', 'Demo Workspace'),
-    accounts: sample.accounts.map((a) => ({ ...a, userId })),
-    creditCards: sample.creditCards.map((c) => ({ ...c, userId })),
-    shopAccounts: sample.shopAccounts.map((s) => ({ ...s, userId })),
-    installments: sample.installments.map((i) => ({ ...i, userId })),
-    transactions: sample.transactions.map((t) => ({ ...t, userId })),
-    recurringBills: sample.recurringBills.map((b) => ({ ...b, userId })),
-    pautang: sample.pautang.map((p) => ({ ...p, userId })),
-    borrowedDebts: sample.borrowedDebts.map((d) => ({ ...d, userId })),
+    workspace: defaultWorkspace(userId, 'guest@capypera.local', 'Local Workspace'),
+    accounts: [],
+    creditCards: [],
+    shopAccounts: [],
+    installments: [],
+    transactions: [],
+    recurringBills: [],
+    pautang: [],
+    borrowedDebts: [],
   };
 }
 
@@ -244,6 +245,19 @@ interface FinanceContextValue {
     notes?: string;
     dateISO?: string;
   }) => Promise<void>;
+  confirmIncomingSalary: (payload: {
+    cycleKey: string;
+    cutoffCycle: CutoffCycle;
+    finalAmount: number;
+    toAccountId: string;
+    label: string;
+    notes?: string;
+    dateISO?: string;
+  }) => Promise<void>;
+  dismissedSalaryCycles: string[];
+  dismissSalaryCycle: (cycleKey: string) => void;
+  snoozedNotifications: Record<string, string>;
+  snoozeNotification: (notifId: string) => void;
   transferFunds: (payload: {
     fromAccountId: string;
     destinationType: 'bank' | 'ewallet' | 'external';
@@ -366,9 +380,8 @@ interface FinanceContextValue {
   recordBorrowedRepayment: (debtId: string, repaymentAmount: number, fromAccountId: string) => Promise<void>;
   deleteBorrowedDebt: (id: string) => Promise<void>;
 
-  // Sample Data Controls
-  clearSampleData: () => Promise<void>;
-  loadSampleData: () => Promise<void>;
+  // Full Reset Control
+  resetAllData: () => Promise<void>;
 }
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
@@ -390,6 +403,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [recurringBills, setRecurringBills] = useState<RecurringBill[]>([]);
   const [pautang, setPautang] = useState<Pautang[]>([]);
   const [borrowedDebts, setBorrowedDebts] = useState<BorrowedDebt[]>([]);
+  const [dismissedSalaryCycles, setDismissedSalaryCycles] = useState<string[]>([]);
+  const [snoozedNotifications, setSnoozedNotifications] = useState<Record<string, string>>({});
 
   // Apply theme whenever workspace theme settings change
   useEffect(() => {
@@ -453,162 +468,6 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setAuthMode('guest');
   }, [loadGuestSnapshot]);
 
-  // Seed Firestore sample data for a brand-new verified user
-  const seedFirestoreSampleData = useCallback(async (uid: string) => {
-    const sample = buildSampleDataset();
-    // Batch 1: accounts + creditCards (parent /users/{uid} already exists)
-    const batch1 = writeBatch(db);
-    for (const acc of sample.accounts) {
-      batch1.set(doc(db, 'users', uid, 'accounts', acc.id), {
-        userId: uid,
-        name: acc.name,
-        type: acc.type,
-        institution: acc.institution,
-        balance: acc.balance,
-        accountNumberLast4: acc.accountNumberLast4,
-        isSample: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const card of sample.creditCards) {
-      batch1.set(doc(db, 'users', uid, 'creditCards', card.id), {
-        userId: uid,
-        bankName: card.bankName,
-        cardName: card.cardName,
-        last4: card.last4,
-        totalLimit: card.totalLimit,
-        soaDay: card.soaDay,
-        dueDay: card.dueDay,
-        cutoffAssignment: card.cutoffAssignment,
-        statementPaidAmount: card.statementPaidAmount,
-        lastStatementPaidMonth: card.lastStatementPaidMonth,
-        accentColor: card.accentColor,
-        isSample: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const shop of sample.shopAccounts) {
-      batch1.set(doc(db, 'users', uid, 'shopAccounts', shop.id), {
-        userId: uid,
-        platformName: shop.platformName,
-        hasSoaDue: shop.hasSoaDue,
-        billingLabel: shop.billingLabel,
-        totalLimit: shop.totalLimit,
-        soaDay: shop.soaDay,
-        dueDay: shop.dueDay,
-        cutoffAssignment: shop.cutoffAssignment,
-        statementPaidAmount: shop.statementPaidAmount,
-        lastStatementPaidMonth: shop.lastStatementPaidMonth,
-        accentColor: shop.accentColor,
-        isSample: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    await batch1.commit();
-
-    // Batch 2: installments (depends on cardExists or shopAccountExists) + transactions + bills + pautang
-    const batch2 = writeBatch(db);
-    for (const inst of sample.installments) {
-      batch2.set(doc(db, 'users', uid, 'installments', inst.id), {
-        userId: uid,
-        cardId: inst.cardId,
-        billingSourceType: inst.billingSourceType || 'card',
-        itemName: inst.itemName,
-        merchant: inst.merchant,
-        totalAmount: inst.totalAmount,
-        monthlyAmortization: inst.monthlyAmortization,
-        startDate: inst.startDate,
-        totalTerms: inst.totalTerms,
-        paidTerms: inst.paidTerms,
-        isBorrowed: inst.isBorrowed,
-        borrowerName: inst.borrowerName,
-        borrowerPaidCurrentMonth: inst.borrowerPaidCurrentMonth,
-        cutoffOverride: inst.cutoffOverride,
-        isSample: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const tx of sample.transactions) {
-      batch2.set(doc(db, 'users', uid, 'transactions', tx.id), {
-        userId: uid,
-        type: tx.type,
-        amount: tx.amount,
-        category: tx.category,
-        merchant: tx.merchant,
-        platform: tx.platform,
-        paymentMethod: tx.paymentMethod,
-        sourceId: tx.sourceId,
-        sourceLabel: tx.sourceLabel,
-        dateISO: tx.dateISO,
-        notes: tx.notes,
-        isForSomeoneElse: tx.isForSomeoneElse,
-        borrowerName: tx.borrowerName,
-        borrowerSettled: tx.borrowerSettled,
-        cutoffCycle: tx.cutoffCycle,
-        isBilled: tx.isBilled,
-        isSample: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const bill of sample.recurringBills) {
-      batch2.set(doc(db, 'users', uid, 'recurringBills', bill.id), {
-        userId: uid,
-        name: bill.name,
-        category: bill.category,
-        amount: bill.amount,
-        dueDay: bill.dueDay,
-        cutoffCycle: bill.cutoffCycle,
-        lastPaidMonth: bill.lastPaidMonth,
-        defaultAccountId: bill.defaultAccountId,
-        notes: bill.notes,
-        isActive: bill.isActive,
-        isSample: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const p of sample.pautang) {
-      batch2.set(doc(db, 'users', uid, 'pautang', p.id), {
-        userId: uid,
-        borrowerName: p.borrowerName,
-        amountLent: p.amountLent,
-        amountPaid: p.amountPaid,
-        dateLent: p.dateLent,
-        plannedPaymentDate: p.plannedPaymentDate,
-        sourceAccountId: p.sourceAccountId,
-        sourceLabel: p.sourceLabel,
-        notes: p.notes,
-        status: p.status,
-        isSample: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    for (const debt of sample.borrowedDebts) {
-      batch2.set(doc(db, 'users', uid, 'borrowedDebts', debt.id), {
-        userId: uid,
-        lenderName: debt.lenderName,
-        amountBorrowed: debt.amountBorrowed,
-        amountRepaid: debt.amountRepaid,
-        dateBorrowed: debt.dateBorrowed,
-        dueDate: debt.dueDate,
-        depositAccountId: debt.depositAccountId,
-        depositLabel: debt.depositLabel,
-        notes: debt.notes,
-        status: debt.status,
-        isSample: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    await batch2.commit();
-  }, []);
-
   // Listen to Firebase Auth state
   useEffect(() => {
     testFirestoreConnection();
@@ -652,7 +511,6 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
-          await seedFirestoreSampleData(uid);
         }
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
@@ -762,7 +620,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       cancelled = true;
       unsubs.forEach((u) => u());
     };
-  }, [authMode, firebaseUser, seedFirestoreSampleData]);
+  }, [authMode, firebaseUser]);
 
   // Helper to sync guest state
   const updateGuestState = useCallback(
@@ -1372,6 +1230,217 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [accounts, isCloud, uid, updateGuestState]
   );
 
+  const dismissSalaryCycle = useCallback(
+    (cycleKey: string) => {
+      setDismissedSalaryCycles((prev) => {
+        if (prev.includes(cycleKey)) return prev;
+        const next = [...prev, cycleKey].slice(-24);
+        try {
+          localStorage.setItem(`capypera_dismissed_salary_${uid}`, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [uid]
+  );
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`capypera_dismissed_salary_${uid}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setDismissedSalaryCycles(parsed.filter((v): v is string => typeof v === 'string'));
+          return;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    setDismissedSalaryCycles([]);
+  }, [uid]);
+
+  const snoozeNotification = useCallback(
+    (notifId: string) => {
+      const today = getTodayISO();
+      setSnoozedNotifications((prev) => {
+        const next: Record<string, string> = {};
+        for (const [key, day] of Object.entries(prev)) {
+          if (day === today) next[key] = day;
+        }
+        next[notifId] = today;
+        try {
+          localStorage.setItem(`capypera_snoozed_notifs_${uid}`, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [uid]
+  );
+
+  useEffect(() => {
+    const syncSnoozedForToday = () => {
+      const today = getTodayISO();
+      try {
+        const raw = localStorage.getItem(`capypera_snoozed_notifs_${uid}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          if (parsed && typeof parsed === 'object') {
+            const activeToday: Record<string, string> = {};
+            for (const [k, v] of Object.entries(parsed)) {
+              if (v === today) activeToday[k] = today;
+            }
+            setSnoozedNotifications(activeToday);
+            if (Object.keys(activeToday).length !== Object.keys(parsed).length) {
+              localStorage.setItem(`capypera_snoozed_notifs_${uid}`, JSON.stringify(activeToday));
+            }
+            return;
+          }
+        }
+      } catch {
+        // ignore
+      }
+      setSnoozedNotifications({});
+    };
+
+    syncSnoozedForToday();
+    const onFocus = () => syncSnoozedForToday();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncSnoozedForToday();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [uid]);
+
+  const confirmIncomingSalary = useCallback<FinanceContextValue['confirmIncomingSalary']>(
+    async ({ cycleKey, cutoffCycle, finalAmount, toAccountId, label, notes, dateISO }) => {
+      const safeAmt = clampNum(finalAmount, 0.01);
+      if (!Number.isFinite(finalAmount) || finalAmount <= 0) return;
+
+      const matchedAcc =
+        (toAccountId ? accounts.find((a) => a.id === toAccountId) : undefined) || accounts[0];
+      const targetId = matchedAcc ? matchedAcc.id : generateId('acc');
+      const targetLabel = matchedAcc ? matchedAcc.name : 'Cash on Hand';
+      const destinationType: AccountType = matchedAcc ? matchedAcc.type : 'cash';
+      const cleanDateISO = clampStr(dateISO, 25) || getNowDateTimeLocal();
+      const tag = `[SalaryCycle:${cycleKey}]`;
+      const userNote = notes?.trim() ? `${notes.trim()} · ` : '';
+      const cleanNotes = clampStr(`${userNote}${label} confirmed ${tag}`, FIELD_LIMITS.notes);
+      const txId = generateId('tx');
+
+      if (!isCloud) {
+        updateGuestState((prev) => {
+          const nextAccounts = matchedAcc
+            ? prev.accounts.map((a) =>
+                a.id === matchedAcc.id
+                  ? { ...a, balance: clampNum(a.balance + safeAmt, -100000000, 1000000000) }
+                  : a
+              )
+            : [
+                ...prev.accounts,
+                {
+                  id: targetId,
+                  userId: uid,
+                  name: 'Cash on Hand',
+                  type: 'cash' as const,
+                  institution: 'Physical Cash',
+                  balance: safeAmt,
+                  accountNumberLast4: '',
+                  isSample: false,
+                },
+              ];
+
+          const createdTx: Transaction = {
+            id: txId,
+            userId: uid,
+            type: 'income',
+            amount: safeAmt,
+            category: 'Salary',
+            merchant: clampStr(label, FIELD_LIMITS.merchant) || 'Salary',
+            platform: 'Salary Confirmation',
+            paymentMethod: destinationType,
+            sourceId: targetId,
+            sourceLabel: clampStr(targetLabel, 60),
+            dateISO: cleanDateISO,
+            notes: cleanNotes,
+            isForSomeoneElse: false,
+            borrowerName: '',
+            borrowerSettled: false,
+            cutoffCycle,
+            isBilled: false,
+            isSample: false,
+          };
+
+          return {
+            ...prev,
+            accounts: nextAccounts,
+            transactions: [createdTx, ...prev.transactions].sort((a, b) =>
+              b.dateISO.localeCompare(a.dateISO)
+            ),
+          };
+        });
+        return;
+      }
+
+      try {
+        const batch = writeBatch(db);
+        if (matchedAcc) {
+          batch.update(doc(db, 'users', uid, 'accounts', matchedAcc.id), {
+            balance: clampNum(matchedAcc.balance + safeAmt, -100000000, 1000000000),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(doc(db, 'users', uid, 'accounts', targetId), {
+            userId: uid,
+            name: 'Cash on Hand',
+            type: 'cash',
+            institution: 'Physical Cash',
+            balance: safeAmt,
+            accountNumberLast4: '',
+            isSample: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        batch.set(doc(db, 'users', uid, 'transactions', txId), {
+          userId: uid,
+          type: 'income',
+          amount: safeAmt,
+          category: 'Salary',
+          merchant: clampStr(label, FIELD_LIMITS.merchant) || 'Salary',
+          platform: 'Salary Confirmation',
+          paymentMethod: destinationType,
+          sourceId: targetId,
+          sourceLabel: clampStr(targetLabel, 60),
+          dateISO: cleanDateISO,
+          notes: cleanNotes,
+          isForSomeoneElse: false,
+          borrowerName: '',
+          borrowerSettled: false,
+          cutoffCycle,
+          isBilled: false,
+          isSample: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${uid}/accounts/${targetId}`);
+      }
+    },
+    [accounts, isCloud, uid, updateGuestState]
+  );
+
   const transferFunds = useCallback<FinanceContextValue['transferFunds']>(
     async ({ fromAccountId, destinationType, toAccountId, externalRecipient, amount, fee, notes, dateISO }) => {
       const fromAcc = accounts.find((a) => a.id === fromAccountId);
@@ -1495,9 +1564,13 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     async (data, existingId) => {
       const hasMadness = Boolean(data.hasMadnessLimit);
       const madnessLimit = hasMadness ? clampNum(data.madnessLimit ?? 0) : 0;
+      const allowedNetworks: CardNetwork[] = ['visa', 'mastercard', 'amex', 'jcb', 'unionpay', 'discover', 'other'];
+      const cardNetwork: CardNetwork =
+        data.cardNetwork && allowedNetworks.includes(data.cardNetwork) ? data.cardNetwork : 'visa';
       const clean = {
         bankName: clampStr(data.bankName, FIELD_LIMITS.bankName) || 'Bank',
         cardName: clampStr(data.cardName, FIELD_LIMITS.cardName) || 'Card',
+        cardNetwork,
         last4: clampStr(data.last4, FIELD_LIMITS.last4),
         totalLimit: clampNum(data.totalLimit),
         hasMadnessLimit: hasMadness,
@@ -3343,88 +3416,120 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     [isCloud, uid, updateGuestState]
   );
 
-  // Sample Data Controls
-  const clearSampleData = useCallback(async () => {
+  const resetAllData = useCallback(async () => {
+    try {
+      localStorage.removeItem(`capypera_dismissed_salary_${uid}`);
+      localStorage.removeItem(`capypera_snoozed_notifs_${uid}`);
+    } catch {
+      // ignore
+    }
+    setDismissedSalaryCycles([]);
+    setSnoozedNotifications({});
+
     if (!isCloud) {
       updateGuestState((prev) => ({
-        workspace: { ...prev.workspace, hasSampleData: false },
-        accounts: prev.accounts.filter((a) => !a.isSample),
-        creditCards: prev.creditCards.filter((c) => !c.isSample),
-        shopAccounts: prev.shopAccounts.filter((s) => !s.isSample),
-        installments: prev.installments.filter((i) => !i.isSample),
-        transactions: prev.transactions.filter((t) => !t.isSample),
-        recurringBills: prev.recurringBills.filter((b) => !b.isSample),
-        pautang: prev.pautang.filter((p) => !p.isSample),
-        borrowedDebts: prev.borrowedDebts.filter((d) => !d.isSample),
+        workspace: {
+          ...prev.workspace,
+          salarySchedule: 'bimonthly',
+          monthlySalary: 0,
+          cutoff15Allocation: 0,
+          cutoff30Allocation: 0,
+          customPlatforms: [],
+          hasSampleData: false,
+        },
+        accounts: [],
+        creditCards: [],
+        shopAccounts: [],
+        installments: [],
+        transactions: [],
+        recurringBills: [],
+        pautang: [],
+        borrowedDebts: [],
       }));
       return;
     }
 
     try {
-      const batch = writeBatch(db);
-      accounts.filter((a) => a.isSample).forEach((a) => batch.delete(doc(db, 'users', uid, 'accounts', a.id)));
-      creditCards.filter((c) => c.isSample).forEach((c) => batch.delete(doc(db, 'users', uid, 'creditCards', c.id)));
-      shopAccounts.filter((s) => s.isSample).forEach((s) => batch.delete(doc(db, 'users', uid, 'shopAccounts', s.id)));
-      installments.filter((i) => i.isSample).forEach((i) => batch.delete(doc(db, 'users', uid, 'installments', i.id)));
-      transactions.filter((t) => t.isSample).forEach((t) => batch.delete(doc(db, 'users', uid, 'transactions', t.id)));
-      recurringBills.filter((b) => b.isSample).forEach((b) => batch.delete(doc(db, 'users', uid, 'recurringBills', b.id)));
-      pautang.filter((p) => p.isSample).forEach((p) => batch.delete(doc(db, 'users', uid, 'pautang', p.id)));
-      borrowedDebts.filter((d) => d.isSample).forEach((d) => batch.delete(doc(db, 'users', uid, 'borrowedDebts', d.id)));
-      batch.update(doc(db, 'users', uid), { hasSampleData: false, updatedAt: serverTimestamp() });
-      await batch.commit();
+      const subcollections = [
+        'installments',
+        'transactions',
+        'recurringBills',
+        'pautang',
+        'borrowedDebts',
+        'creditCards',
+        'shopAccounts',
+        'accounts',
+      ] as const;
+
+      const refsByPath = new Map<string, DocumentReference>();
+      const stateBuckets: Record<(typeof subcollections)[number], string[]> = {
+        installments: installments.map((i) => i.id),
+        transactions: transactions.map((t) => t.id),
+        recurringBills: recurringBills.map((b) => b.id),
+        pautang: pautang.map((p) => p.id),
+        borrowedDebts: borrowedDebts.map((d) => d.id),
+        creditCards: creditCards.map((c) => c.id),
+        shopAccounts: shopAccounts.map((s) => s.id),
+        accounts: accounts.map((a) => a.id),
+      };
+
+      for (const sub of subcollections) {
+        const snap = await getDocs(
+          query(collection(db, 'users', uid, sub), where('userId', '==', uid))
+        );
+        snap.docs.forEach((d) => {
+          refsByPath.set(d.ref.path, d.ref);
+        });
+        for (const id of stateBuckets[sub]) {
+          const ref = doc(db, 'users', uid, sub, id);
+          refsByPath.set(ref.path, ref);
+        }
+      }
+
+      const allRefs = Array.from(refsByPath.values());
+      const CHUNK_SIZE = 450;
+      for (let i = 0; i < allRefs.length; i += CHUNK_SIZE) {
+        const batch = writeBatch(db);
+        for (const ref of allRefs.slice(i, i + CHUNK_SIZE)) {
+          batch.delete(ref);
+        }
+        await batch.commit();
+      }
+
+      const userRef = doc(db, 'users', uid);
+      await updateDoc(userRef, {
+        salarySchedule: 'bimonthly',
+        monthlySalary: 0,
+        cutoff15Allocation: 0,
+        cutoff30Allocation: 0,
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(userRef, {
+        customPlatforms: [],
+        updatedAt: serverTimestamp(),
+      });
+      await updateDoc(userRef, {
+        hasSampleData: false,
+        displayName: workspace.displayName,
+        updatedAt: serverTimestamp(),
+      });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
     }
-  }, [isCloud, uid, accounts, creditCards, shopAccounts, installments, transactions, recurringBills, pautang, borrowedDebts, updateGuestState]);
-
-  const loadSampleData = useCallback(async () => {
-    const sample = buildSampleDataset();
-    if (!isCloud) {
-      updateGuestState((prev) => ({
-        workspace: { ...prev.workspace, hasSampleData: true },
-        accounts: [
-          ...prev.accounts.filter((a) => !a.isSample),
-          ...sample.accounts.map((a) => ({ ...a, userId: uid })),
-        ],
-        creditCards: [
-          ...prev.creditCards.filter((c) => !c.isSample),
-          ...sample.creditCards.map((c) => ({ ...c, userId: uid })),
-        ],
-        shopAccounts: [
-          ...prev.shopAccounts.filter((s) => !s.isSample),
-          ...sample.shopAccounts.map((s) => ({ ...s, userId: uid })),
-        ],
-        installments: [
-          ...prev.installments.filter((i) => !i.isSample),
-          ...sample.installments.map((i) => ({ ...i, userId: uid })),
-        ],
-        transactions: [
-          ...prev.transactions.filter((t) => !t.isSample),
-          ...sample.transactions.map((t) => ({ ...t, userId: uid })),
-        ],
-        recurringBills: [
-          ...prev.recurringBills.filter((b) => !b.isSample),
-          ...sample.recurringBills.map((b) => ({ ...b, userId: uid })),
-        ],
-        pautang: [
-          ...prev.pautang.filter((p) => !p.isSample),
-          ...sample.pautang.map((p) => ({ ...p, userId: uid })),
-        ],
-        borrowedDebts: [
-          ...prev.borrowedDebts.filter((d) => !d.isSample),
-          ...sample.borrowedDebts.map((d) => ({ ...d, userId: uid })),
-        ],
-      }));
-      return;
-    }
-
-    try {
-      await seedFirestoreSampleData(uid);
-      await updateDoc(doc(db, 'users', uid), { hasSampleData: true, updatedAt: serverTimestamp() });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `users/${uid}`);
-    }
-  }, [isCloud, uid, seedFirestoreSampleData, updateGuestState]);
+  }, [
+    isCloud,
+    uid,
+    workspace.displayName,
+    accounts,
+    creditCards,
+    shopAccounts,
+    installments,
+    transactions,
+    recurringBills,
+    pautang,
+    borrowedDebts,
+    updateGuestState,
+  ]);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
@@ -3459,6 +3564,11 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       deleteAccount,
       withdrawToCashOnHand,
       depositMoney,
+      confirmIncomingSalary,
+      dismissedSalaryCycles,
+      dismissSalaryCycle,
+      snoozedNotifications,
+      snoozeNotification,
       transferFunds,
       saveCreditCard,
       updateCardCutoff,
@@ -3487,8 +3597,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       addBorrowedDebt,
       recordBorrowedRepayment,
       deleteBorrowedDebt,
-      clearSampleData,
-      loadSampleData,
+      resetAllData,
     }),
     [
       authMode,
@@ -3520,6 +3629,11 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       deleteAccount,
       withdrawToCashOnHand,
       depositMoney,
+      confirmIncomingSalary,
+      dismissedSalaryCycles,
+      dismissSalaryCycle,
+      snoozedNotifications,
+      snoozeNotification,
       transferFunds,
       saveCreditCard,
       updateCardCutoff,
@@ -3548,8 +3662,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       addBorrowedDebt,
       recordBorrowedRepayment,
       deleteBorrowedDebt,
-      clearSampleData,
-      loadSampleData,
+      resetAllData,
     ]
   );
 

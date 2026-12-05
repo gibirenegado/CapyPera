@@ -98,16 +98,16 @@ export const WithdrawToCashModal: React.FC<WithdrawToCashModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
+      <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-4 sm:p-6 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-[var(--capy-accent-soft)] flex items-center justify-center shrink-0">
-              <Banknote className="w-5 h-5 text-[var(--capy-accent)]" />
+            <div className="w-10 h-10 rounded-2xl bg-rose-100 dark:bg-rose-950/50 flex items-center justify-center shrink-0">
+              <Banknote className="w-5 h-5 text-rose-600 dark:text-rose-400" />
             </div>
             <div className="min-w-0">
               <h3 className="text-lg font-bold tracking-tight leading-tight">Withdraw to Cash on Hand</h3>
@@ -189,7 +189,7 @@ export const WithdrawToCashModal: React.FC<WithdrawToCashModalProps> = ({
                   Withdrawal Amount (₱)
                 </label>
                 <div className="flex items-center gap-2 rounded-xl border border-[var(--capy-border)] bg-[var(--capy-bg)] px-3 min-h-[44px]">
-                  <span className="text-base font-bold text-[var(--capy-accent)]">₱</span>
+                  <span className="text-base font-bold text-rose-600 dark:text-rose-400">₱</span>
                   <input
                     type="number"
                     step="0.01"
@@ -315,7 +315,7 @@ export const WithdrawToCashModal: React.FC<WithdrawToCashModalProps> = ({
               <button
                 type="submit"
                 disabled={saving}
-                className="flex-[2] min-h-[44px] rounded-xl bg-[var(--capy-accent)] text-white text-sm font-semibold hover:opacity-90 disabled:opacity-60 whitespace-nowrap"
+                className="flex-[2] min-h-[44px] rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 disabled:opacity-60 whitespace-nowrap"
               >
                 {saving ? 'Withdrawing...' : 'Withdraw to Cash'}
               </button>

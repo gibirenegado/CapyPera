@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, CheckCircle2, ExternalLink, Github, Lock, Mail, RefreshCw, UserCheck } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
-import { CapybaraCoinLogo } from './CapybaraCoinLogo';
+import { CapybaraCoinLogo, CapyPeraWordmark } from './CapybaraCoinLogo';
 
 export const AuthScreen: React.FC = () => {
   const {
@@ -109,13 +109,10 @@ export const AuthScreen: React.FC = () => {
   return (
     <div className="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-[var(--capy-bg)] text-[var(--capy-text)]">
       <div className="w-full max-w-md rounded-3xl glass-surface p-6 sm:p-8 space-y-5">
-        {/* Centered Cute Animated Capybara Coin Logo & Brand */}
-        <div className="flex flex-col items-center text-center space-y-1.5">
+        {/* Centered Minimalist Capybara Peso Emblem & Brand */}
+        <div className="flex flex-col items-center text-center space-y-2.5">
           <CapybaraCoinLogo size="lg" />
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight pt-1">CapyPera</h1>
-          <p className="text-xs sm:text-sm font-medium text-[var(--capy-accent)]">
-            Chill lang, basta may pera.
-          </p>
+          <CapyPeraWordmark size="lg" showTagline align="center" />
         </div>
 
         {/* Google Sign-In */}
@@ -247,7 +244,7 @@ export const AuthScreen: React.FC = () => {
             className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--capy-surface-muted)] hover:opacity-90 text-xs sm:text-sm font-medium text-[var(--capy-text)] transition-opacity"
           >
             <UserCheck className="w-4 h-4 text-[var(--capy-accent)]" />
-            <span>Try Demo Workspace</span>
+            <span>Continue in Local Workspace</span>
           </button>
           <a
             href="https://github.com/gibirenegado/CapyPera"

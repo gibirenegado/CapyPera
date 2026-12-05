@@ -193,7 +193,7 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full max-w-5xl max-h-[85vh] flex flex-col rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] overflow-hidden">
+      <div className="relative w-full max-w-5xl max-h-[88dvh] flex flex-col rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] overflow-hidden">
         {/* Compact Header */}
         <div className="px-5 sm:px-6 py-4 border-b border-[var(--capy-border)] flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -350,7 +350,7 @@ export const TransactionHistoryModal: React.FC<TransactionHistoryModalProps> = (
               if (e.target === e.currentTarget) setShowFilterPopover(false);
             }}
           >
-            <div className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
+            <div className="w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)] p-5 sm:p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-bold">Filter Transactions</h3>

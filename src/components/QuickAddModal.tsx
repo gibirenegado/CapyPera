@@ -520,14 +520,14 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-sm animate-backdrop-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)]">
+      <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-3xl glass-modal animate-modal-in text-[var(--capy-text)]">
 
-        <div className="flex items-center justify-between px-5 sm:px-6 pt-4 pb-3 border-b border-[var(--capy-border)]">
+        <div className="flex items-center justify-between px-4 sm:px-6 pt-4 pb-3 border-b border-[var(--capy-border)]">
           <div className="flex items-center gap-2 min-w-0">
             {cameFromChooser && entryMode !== 'chooser' && (
               <button
@@ -598,9 +598,9 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                   onClose();
                 }
               }}
-              className="w-full rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] hover:border-[var(--capy-accent)] hover:bg-[var(--capy-accent-soft)]/50 p-4 flex items-center gap-3.5 text-left transition-colors"
+              className="w-full rounded-2xl border border-[var(--capy-border)] bg-[var(--capy-bg)] hover:border-rose-500 hover:bg-rose-50/60 dark:hover:bg-rose-950/30 p-4 flex items-center gap-3.5 text-left transition-colors"
             >
-              <div className="w-11 h-11 rounded-2xl bg-[var(--capy-accent-soft)] text-[var(--capy-accent)] flex items-center justify-center shrink-0">
+              <div className="w-11 h-11 rounded-2xl bg-rose-600 text-white flex items-center justify-center shrink-0">
                 <ArrowDownToLine className="w-5 h-5" />
               </div>
               <div className="min-w-0 flex-1">

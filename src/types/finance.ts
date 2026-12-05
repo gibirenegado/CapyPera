@@ -11,6 +11,17 @@ export type InstallmentKind = 'purchase' | 'cash_advance';
 export type BillingSourceType = 'card' | 'shop';
 export type BillPaymentMethodType = 'account' | 'credit_card';
 export type LimitScope = 'regular' | 'madness';
+export type CardNetwork = 'visa' | 'mastercard' | 'amex' | 'jcb' | 'unionpay' | 'discover' | 'other';
+
+export const CARD_NETWORKS: Array<{ value: CardNetwork; label: string; short: string }> = [
+  { value: 'visa', label: 'Visa', short: 'VISA' },
+  { value: 'mastercard', label: 'Mastercard', short: 'MC' },
+  { value: 'amex', label: 'American Express (AMEX)', short: 'AMEX' },
+  { value: 'jcb', label: 'JCB', short: 'JCB' },
+  { value: 'unionpay', label: 'UnionPay', short: 'UPI' },
+  { value: 'discover', label: 'Discover', short: 'DISC' },
+  { value: 'other', label: 'Other / Store Card', short: 'CARD' },
+];
 
 export const INSTALLMENT_TERM_PRESETS = [3, 6, 9, 12, 18, 24, 36, 48, 60] as const;
 export const BNPL_TERM_PRESETS = [1, 3, 6, 9, 12] as const;
@@ -50,6 +61,7 @@ export interface CreditCard {
   userId: string;
   bankName: string;
   cardName: string;
+  cardNetwork?: CardNetwork;
   last4: string;
   totalLimit: number;
   hasMadnessLimit?: boolean;
@@ -242,8 +254,28 @@ export const EXPENSE_CATEGORIES = [
   'Other',
 ] as const;
 
-export const PH_EWALLETS = ['GCash', 'Maya', 'ShopeePay', 'GrabPay', 'Coins.ph'] as const;
-export const PH_BANKS = ['BPI', 'BDO', 'UnionBank', 'SeaBank', 'GoTyme', 'Metrobank', 'RCBC', 'Security Bank', 'Landbank'] as const;
+export const PH_EWALLETS = ['GCash', 'Maya', 'ShopeePay', 'GrabPay', 'Coins.ph', 'DiskarTech'] as const;
+export const PH_BANKS = [
+  'BPI',
+  'BDO',
+  'UnionBank',
+  'SeaBank',
+  'MariBank',
+  'GoTyme',
+  'Tonik',
+  'CIMB',
+  'UNO Digital Bank',
+  'Metrobank',
+  'RCBC',
+  'Security Bank',
+  'EastWest',
+  'Landbank',
+  'PNB',
+  'Chinabank',
+  'Bank of Commerce',
+  'Maybank',
+  'AUB',
+] as const;
 
 export const FIELD_LIMITS = {
   displayName: 80,
